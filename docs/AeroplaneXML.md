@@ -2,9 +2,31 @@
 
 Each aeroplane in PicaSim is defined by a folder containing `Aeroplane.xml`, a 3D model (an AC3D `.ac` file) and its textures. `Aeroplane.xml` describes the physics, the graphics and the sounds. This page lists the settings it can contain and what each one does.
 
-The aeroplane is listed in PicaSim's menus by a separate, smaller settings file in `SystemSettings/Aeroplane` or `UserSettings/Aeroplane`, whose `mName` points to the aeroplane's folder. The [Customise](customisation.html) page explains how to copy an existing aeroplane and start changing it, which is the best way to begin.
+The aeroplane is listed in PicaSim's menus by a separate, smaller settings file in `SystemSettings/Aeroplane` or `UserSettings/Aeroplane`, whose `mName` points to the aeroplane's folder. The [Customise](https://rowlhouse.co.uk/PicaSim/customisation.html) page on the PicaSim website explains how to copy an existing aeroplane and start changing it, which is the best way to begin.
 
 The end of the page describes the aerofoil files and the aeroplane settings file too. This reference describes the version of PicaSim it's stored with, so the copy on the main branch may include settings that haven't been released yet.
+
+## Contents
+
+- [Conventions](#conventions)
+- [File layout](#file-layout)
+- [Misc](#misc)
+- [Physics / Dynamics](#physics--dynamics)
+- [Physics / Aerodynamics / Wing](#physics--aerodynamics--wing)
+- [Physics / Aerodynamics / Fuselage](#physics--aerodynamics--fuselage)
+- [Physics / Aerodynamics / PropellerEngine](#physics--aerodynamics--propellerengine)
+- [Physics / Aerodynamics / JetEngine](#physics--aerodynamics--jetengine)
+- [Physics / Wheels / Wheel](#physics--wheels--wheel)
+- [Physics / Geometry / Shape](#physics--geometry--shape)
+- [Physics / CrashShapes / CrashShape](#physics--crashshapes--crashshape)
+- [Physics / Gyros / Gyro](#physics--gyros--gyro)
+- [Physics / Accelerometers / Accelerometer](#physics--accelerometers--accelerometer)
+- [Graphics / Model](#graphics--model)
+- [Graphics / ControlSurface](#graphics--controlsurface)
+- [Audio / AirFlow](#audio--airflow)
+- [Aerofoil files / Aerofoil](#aerofoil-files--aerofoil)
+- [Aerofoil files / Data](#aerofoil-files--data)
+- [Aeroplane settings file / AeroplaneSettings](#aeroplane-settings-file--aeroplanesettings)
 
 ## Conventions
 
@@ -88,6 +110,9 @@ A few of the older aeroplanes have a `Misc` section with launch settings. It isn
 
 Settings for the aeroplane as a whole. Most of the aerodynamics comes from the individual parts, so these are small corrections and ground contact settings.
 
+<details>
+<summary>Settings (8)</summary>
+
 | Attribute | Default | Units | Description |
 |---|---|---|---|
 | `wingSpan` | 0 | m | The overall wingspan. Used as the reference length for `CMRollFromY` and the flutter drag. |
@@ -99,6 +124,8 @@ Settings for the aeroplane as a whole. Most of the aerodynamics comes from the i
 | `frictionScaleX/Y/Z` | 1, 1, 1 | | Scales the friction in each direction. Most aeroplanes use 1, 2, 2 so that they slide forwards more easily than sideways. |
 | `autoCalculateInertia` | | | Not used. The inertia is always worked out from the parts. |
 
+</details>
+
 ## Physics / Aerodynamics / Wing
 
 A Wing is a flat lifting surface, such as one section of a wing, a tailplane or a fin. A real wing is usually made from several Wing elements, such as inner and outer sections on each side, so that each can have its own position, angle and controls. Fuselages are often given a vertical and a horizontal Wing too, so that they produce sideways force and lift when the air hits them at an angle.
@@ -106,6 +133,9 @@ A Wing is a flat lifting surface, such as one section of a wing, a tailplane or 
 The position is at the middle of the chord and thickness, but at one end of the span. The span runs from there along the wing's y axis for `extentsY`. So a left wing starts at its root and has a positive `extentsY`. Its mirrored right wing gets a negative one.
 
 Each section's lift, drag and pitching moment come from its aerofoil file and its angle to the local airflow. The airflow includes the wind, the aeroplane's rotation and the wash from engines and other wings.
+
+<details>
+<summary>Settings (42)</summary>
 
 ### Identity and copying
 
@@ -185,11 +215,16 @@ When PicaSim's Aeroplane render option is set to show the components, each Wing 
 | `colourFrontX/Y/Z` | 0, 0, 1 | | The colour of the front. |
 | `colourBottomX/Y/Z` | 0, 1, 1 | | The colour of the bottom. |
 
+</details>
+
 ## Physics / Aerodynamics / Fuselage
 
 A Fuselage is a box that adds mass and simple drag. Its drag acts at the centre of mass, so it doesn't turn the aeroplane. For the sideways force and turning effect of a real fuselage, add vertical and horizontal Wing elements as well (many of the supplied aeroplanes have ones called FuselageVert and FuselageHor).
 
 Unlike a Wing, a Fuselage's position is the centre of its box.
+
+<details>
+<summary>Settings (10)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -204,11 +239,16 @@ Unlike a Wing, a Fuselage's position is the centre of its box.
 | `render` | 1 | | 0 to never draw this part's box when the components are shown. |
 | `colourTopX/Y/Z`, `colourSidesX/Y/Z`, `colourFrontX/Y/Z`, `colourBottomX/Y/Z` | grey | | The colours of the box faces when the components are shown. |
 
+</details>
+
 ## Physics / Aerodynamics / PropellerEngine
 
 A motor and propeller, or one rotor of a multirotor. The propeller is simulated blade element by blade element, so its thrust changes naturally with airspeed, and it produces torque, slipstream, gyroscopic effects and a sideways force when the air crosses it at an angle.
 
 The thrust acts along the engine's x axis, at its position. The motor drives the propeller towards the throttle setting × `maxRPM`, limited by `maxTorque`.
+
+<details>
+<summary>Settings (45)</summary>
 
 ### Identity and position
 
@@ -287,11 +327,16 @@ A propeller can have variable pitch, for 3D flying or for multirotors with colle
 | `audioMinFreqScale`, `audioMaxFreqScale` | 1, 1 | | How much the sound is sped up or slowed down when the propeller is stopped and at `maxRPM`. |
 | `audioStereo` | | | Not used. Engine sounds are always mono. |
 
+</details>
+
 ## Physics / Aerodynamics / JetEngine
 
 A simple jet or ducted fan. Its thrust acts along its x axis at its position, and it has a slipstream that wings can take with `washFromEngineName`.
 
 The thrust is `maxForce` × throttle × (1 - v / `maxSpeed`) × (v - `minSpeed`) / (`maxSpeed` - `minSpeed`), where v is the forward airspeed. So it's greatest halfway between `minSpeed` and `maxSpeed` and falls to nothing at `maxSpeed`. With a negative `minSpeed` the engine gives thrust when standing still. For example the F18Jet uses -100 and 150 m/s, which gives 40% of `maxForce` at rest.
+
+<details>
+<summary>Settings (15)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -311,9 +356,14 @@ The thrust is `maxForce` × throttle × (1 - v / `maxSpeed`) × (v - `minSpeed`)
 | `audioMinVolume`, `audioMaxVolume` | 0, 0 | | The volume at zero and full throttle. |
 | `audioMinFreqScale`, `audioMaxFreqScale` | 0, 0 | | How much the sound is sped up or slowed down at zero and full throttle. Give both whenever there's a sound, since 0 means silence. |
 
+</details>
+
 ## Physics / Wheels / Wheel
 
 A wheel on a spring and damper. Each wheel looks down along its suspension for the ground, so it can steer, brake and retract, but the wheel itself isn't a solid object. Add a Shape for the leg if the aeroplane should rest on it when the wheel is retracted.
+
+<details>
+<summary>Settings (22)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -340,9 +390,14 @@ A wheel on a spring and damper. Each wheel looks down along its suspension for t
 | `angleForRetraction` | 0 | degrees | For animating the 3D model. A ControlSurface whose `source` is this wheel turns by this angle (times its `angleMultiplier`) as the wheel retracts. |
 | `rotationMultiplier` | 0 | | For animating the 3D model. A ControlSurface whose `source` is this wheel also turns with the wheel's rolling, times this value. 1 makes a wheel spin. |
 
+</details>
+
 ## Physics / Geometry / Shape
 
 An extra solid box, for parts that aren't wings or fuselages. Shapes are used for things like the battery, nose weight, landing gear legs and skids, and the arms of a multirotor. They add mass, and unless `collide` is 0 they're part of the shape that hits the ground.
+
+<details>
+<summary>Settings (9)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -356,9 +411,14 @@ An extra solid box, for parts that aren't wings or fuselages. Shapes are used fo
 | `render` | 1 | | 0 to never draw this box when the components are shown. |
 | `colourTopX/Y/Z`, `colourSidesX/Y/Z`, `colourFrontX/Y/Z`, `colourBottomX/Y/Z` | grey | | The colours of the box faces when the components are shown. |
 
+</details>
+
 ## Physics / CrashShapes / CrashShape
 
 A box that detects a propeller strike. If a CrashShape touches the ground or anything else, the propellers are damaged and stop working. It doesn't push against anything or add mass.
+
+<details>
+<summary>Settings (8)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -370,6 +430,8 @@ A box that detects a propeller strike. If a CrashShape touches the ground or any
 | `engineName` | | | A PropellerEngine. If given, a strike only counts while that propeller is turning at least as fast as `crashPropSpeed`. |
 | `crashPropSpeed` | 0 | radians per second | See `engineName`. For example 20 radians per second is about 190 rpm. |
 | `render` | 1 | | 0 to never draw this box (in red) when the components are shown. |
+
+</details>
 
 ## Physics / Gyros / Gyro
 
@@ -385,6 +447,9 @@ A gyro of the height type works in one of these modes:
 
 - **Pass through**, where the output is (the sum of `passThroughPerChannelN` × channel N + 1) / 2. This passes the throttle stick through unchanged.
 - **Height hold**, which holds a target height that the sticks move up and down at `heightRatePerChannelN`.
+
+<details>
+<summary>Settings (13)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -402,11 +467,16 @@ A gyro of the height type works in one of these modes:
 | `passThroughPerChannelN` | 0 | | How much of channel N is passed through, in pass through mode. |
 | `heightRatePerChannelN` | 0 | m/s | How fast channel N moves the target height, in height hold mode. The target is kept within 4 metres of the actual height. |
 
+</details>
+
 ## Physics / Accelerometers / Accelerometer
 
 A simulated accelerometer. Like a gyro, its output only has an effect when a PropellerEngine adds it to its throttle, with `accelerometerName0` to `accelerometerName3` and `controlPerAccelerometer0` to `controlPerAccelerometer3`.
 
 The output goes from `minOutput` to `maxOutput` as the acceleration along the axis goes from `minAccel` to `maxAccel`, and stays at those values beyond them. The acceleration includes gravity, as a real accelerometer's does, so one pointing up reads about 9.8 m/s² at rest.
+
+<details>
+<summary>Settings (6)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -417,9 +487,14 @@ The output goes from `minOutput` to `maxOutput` as the acceleration along the ax
 | `minOutput`, `maxOutput` | 0, 0 | | The output at `minAccel` and `maxAccel`. |
 | `smoothTime` | 0 | s | Smooths the reading over roughly this time. |
 
+</details>
+
 ## Graphics / Model
 
 The 3D model. There can be several Model elements, one for each colour scheme. When there's more than one, PicaSim's Aeroplane settings show a Colour scheme choice that lists them by name.
+
+<details>
+<summary>Settings (6)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -430,9 +505,14 @@ The 3D model. There can be several Model elements, one for each colour scheme. W
 | `cullBackFace` | 0 | | 1 to skip drawing the back of each surface, which is faster. Use 0 if parts of the model are single surfaces that should be seen from both sides. |
 | `unsetColourR/G/B` | 0, 0, 0 | | The colour, from 0 to 255, for parts of a `.3ds` model with no colour of their own. Not used for `.ac` models. |
 
+</details>
+
 ## Graphics / ControlSurface
 
 Moves a named part of the 3D model to follow a control surface, propeller or wheel. The part is turned about a hinge line between two points.
+
+<details>
+<summary>Settings (4)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -441,11 +521,16 @@ Moves a named part of the 3D model to follow a control surface, propeller or whe
 | `hingePoint1X/Y/Z`, `hingePoint2X/Y/Z` | 0, 0, 0 | | Two points on the hinge line, in the model's own units and coordinates (before `modelScale` and `offset`). The points must be different. For a propeller, this is the axis it spins about. |
 | `angleMultiplier` | 0 | | For a Wing, the part turns by the surface's deflection × this value, so it's usually 1 or -1 depending on the direction of the hinge line. For a Wheel, it turns by the wheel's angle (see `angleForRetraction` and `rotationMultiplier`) × this value. A propeller turns at its own speed and isn't affected, but it fades out as it spins faster, so add a propeller disc colour to its engine. |
 
+</details>
+
 ## Audio / AirFlow
 
 The sound of the air rushing past. There can be several, such as a general rushing sound and a whistle at higher speeds.
 
 Both the volume and pitch depend on how much faster than `mMinSpeedRelAir` the aeroplane is flying through the air. Call that s. The volume is (s × `mVolScalePerSpeed`) to the power `mVolPow`, up to `mMaxVolume`. The pitch scale is s × `mFreqScalePerSpeed`, kept between `mMinFreqScale` and `mMaxFreqScale`.
+
+<details>
+<summary>Settings (8)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -458,11 +543,16 @@ Both the volume and pitch depend on how much faster than `mMinSpeedRelAir` the a
 | `mFreqScalePerSpeed` | 0 | per m/s | How fast the pitch rises with airspeed. |
 | `mMinFreqScale`, `mMaxFreqScale` | 0, 0 | | The lowest and highest pitch scales. |
 
+</details>
+
 ## Aerofoil files / Aerofoil
 
 Each Wing names an aerofoil file, which describes the section's lift, drag and pitching moment at every angle of attack. The supplied ones are in `SystemData/Aerofoils`, grouped into Symmetric, SemiSymmetric and Reflex. A file holds one `Aerofoil` element, and optionally a list of `Data` elements after it.
 
 Without Data elements, the lift curve is made from a few numbers. The lift rises in a straight line from `negativeAttachedAngle` to `positiveAttachedAngle`. Beyond those angles the flow separates gradually over the stall ranges, after which the section behaves like a flat plate. The lift slope given here is for an infinitely long wing, and PicaSim reduces it for the wing's aspect ratio.
+
+<details>
+<summary>Settings (19)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -486,9 +576,14 @@ Without Data elements, the lift curve is made from a few numbers. The lift rises
 | `useData` | 1 | | 0 to ignore any Data elements and use the numbers above. |
 | `CDStalled` | | | Not used. The stalled drag is worked out from the wing's aspect ratio. |
 
+</details>
+
 ## Aerofoil files / Data
 
 Data elements give the lift curve point by point instead, and should cover the whole range of angles from -180 to 180 degrees. PicaSim interpolates between them.
+
+<details>
+<summary>Settings (4)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -497,9 +592,14 @@ Data elements give the lift curve point by point instead, and should cover the w
 | `flying` | 0 | | How attached the flow is. 1 is fully attached, 0 is fully separated and -1 is attached but with the air flowing from behind. |
 | `turbulentDrag` | 1 - abs(`flying`) | | How much of the stalled drag applies, from 0 to 1. |
 
+</details>
+
 ## Aeroplane settings file / AeroplaneSettings
 
 The file in `SystemSettings/Aeroplane` or `UserSettings/Aeroplane` that lists the aeroplane in PicaSim's menus. Most of its settings match the options in PicaSim's Aeroplane settings, and the easiest way to change those is in PicaSim. Turn on Advanced and save the aeroplane settings, and PicaSim writes the file for you. The settings below are the ones that need to be set by hand.
+
+<details>
+<summary>Settings (10)</summary>
 
 | Attribute | Default | Units | Description |
 |---|---|---|---|
@@ -515,3 +615,5 @@ The file in `SystemSettings/Aeroplane` or `UserSettings/Aeroplane` that lists th
 | `mColourScheme` | 0 | | Which Model in Aeroplane.xml to use, counting from 0. |
 
 The other settings in the file cover the ballast, launch, tow hooks, aerotow, crash detection, size, mass and engine scaling, cameras, tethers, smoke (in SmokeSource elements) and how the aeroplane flies as an AI (in an AIAeroplaneSettings element).
+
+</details>
