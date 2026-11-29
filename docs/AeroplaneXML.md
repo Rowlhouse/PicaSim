@@ -36,6 +36,8 @@ The end of the page describes the aerofoil files and the aeroplane settings file
 - Lengths are in metres, masses in kilograms, speeds in metres per second, and angles in degrees.
 - Positive rotation follows the right-hand rule about each axis. So a positive rotation about x lifts the left side, a positive rotation about y lowers the front, and a positive rotation about z turns the front to the left.
 
+![The axes on a schematic aeroplane: x forwards, y to the left and z up, with curved arrows showing positive rotation about each one](images/axes.svg)
+
 ### Writing values
 
 - Values go in attributes, like `mass="0.15"`.
@@ -49,7 +51,7 @@ The end of the page describes the aerofoil files and the aeroplane settings file
 
 A wing, fuselage or engine can be turned in two ways, which can be combined.
 
-- `rotationX/Y/Z` is a rotation in angle-axis form. The direction of the vector is the axis, and its length is the angle in degrees. For a rotation about one axis this is just the angle about that axis, so `rotationX="5"` tilts by 5 degrees about x. For a wing, rotationX is the dihedral, rotationY is the incidence (negative raises the leading edge) and rotationZ is the sweep (positive sweeps a left wing back).
+- `rotationX/Y/Z` is a rotation in angle-axis form. The direction of the vector is the axis, and its length is the angle in degrees. For a rotation about one axis this is just the angle about that axis, so `rotationX="5"` tilts by 5 degrees about x. For a wing, rotationX is the dihedral, rotationY is the incidence (negative raises the leading edge) and rotationZ is the sweep (positive sweeps a left wing back). The diagram in the [Wing](#physics--aerodynamics--wing) section shows these.
 - `roll`, `pitch` and `yaw` are rotations in degrees about x, y and z, applied after `rotation`. They're often easier to read. For example `roll="90"` turns a horizontal surface into a vertical one.
 
 ### Copying and mirroring
@@ -131,6 +133,8 @@ Settings for the aeroplane as a whole. Most of the aerodynamics comes from the i
 A Wing is a flat lifting surface, such as one section of a wing, a tailplane or a fin. A real wing is usually made from several Wing elements, such as inner and outer sections on each side, so that each can have its own position, angle and controls. Fuselages are often given a vertical and a horizontal Wing too, so that they produce sideways force and lift when the air hits them at an angle.
 
 The position is at the middle of the chord and thickness, but at one end of the span. The span runs from there along the wing's y axis for `extentsY`. So a left wing starts at its root and has a positive `extentsY`. Its mirrored right wing gets a negative one.
+
+![A wing seen from above, showing the position at the root's mid-chord, extentsX as the chord and extentsY as the span, and the mirrored right wing. Small views show dihedral, incidence and sweep from rotation](images/wing-geometry.svg)
 
 Each section's lift, drag and pitching moment come from its aerofoil file and its angle to the local airflow. The airflow includes the wind, the aeroplane's rotation and the wash from engines and other wings.
 
@@ -550,6 +554,12 @@ Both the volume and pitch depend on how much faster than `mMinSpeedRelAir` the a
 Each Wing names an aerofoil file, which describes the section's lift, drag and pitching moment at every angle of attack. The supplied ones are in `SystemData/Aerofoils`, grouped into Symmetric, SemiSymmetric and Reflex. A file holds one `Aerofoil` element, and optionally a list of `Data` elements after it.
 
 Without Data elements, the lift curve is made from a few numbers. The lift rises in a straight line from `negativeAttachedAngle` to `positiveAttachedAngle`. Beyond those angles the flow separates gradually over the stall ranges, after which the section behaves like a flat plate. The lift slope given here is for an infinitely long wing, and PicaSim reduces it for the wing's aspect ratio.
+
+The graphs below show the supplied RG15 section. The solid lines are the section as its file gives it, and the dashed lines are the same section on a wing with an aspect ratio of 8. That has a gentler lift slope, stalls at a higher angle and has induced drag. The graphs are made by `docs/images/make_diagrams.py` with the same formulas as PicaSim.
+
+![Lift and drag coefficients of the RG15 section against angle of attack from -25 to 25 degrees, labelled with the settings that shape them](images/aerofoil-close-up.svg)
+
+![Lift and drag coefficients of the RG15 section at all angles of attack, from -180 to 180 degrees](images/aerofoil-full-range.svg)
 
 <details>
 <summary>Settings (19)</summary>
