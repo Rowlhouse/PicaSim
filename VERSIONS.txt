@@ -1,3 +1,10 @@
+Version 1.7.0
+- Fix aeroplanes not being drawn, apart from parts like the landing gear, on some older graphics cards (thanks fossFriend for reporting and testing)
+- Ground effect is closer to the standard figures, starting from about three quarters of the wingspan above the ground and getting stronger lower down
+- Ground effect now also reduces the wing's downwash on the tail, so aeroplanes pitch nose-down slightly as they get close to the ground
+- Ground effect now works on the Magpie, the Sopwith Pup's top wing and the MaxBee's tail
+- The Sopwith Pup's tail now gets the wing's downwash, and the Pup has been retrimmed
+
 Version 1.6.0
 - Fix the Android back button, which did nothing on recent versions of Android. Back only quits from the start menu when "Use back button to exit" is set
 - Fix on-screen buttons sometimes missing quick clicks and taps, and taps with a second finger
