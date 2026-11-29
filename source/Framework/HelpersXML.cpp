@@ -11,7 +11,7 @@ bool LoadXMLDocument(TiXmlDocument& doc, const std::string& path)
     // Only retry when the file couldn't be opened, not when it failed to parse
     if (doc.ErrorId() != TiXmlBase::TIXML_ERROR_OPENING_FILE)
         return false;
-    const std::string resolved = FileSystem::FindPathIgnoringCase(path);
+    const std::string resolved = FileSystem::FindPath(path);
     if (resolved == path)
         return false;
     return doc.LoadFile(resolved);

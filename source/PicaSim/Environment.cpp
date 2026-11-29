@@ -26,7 +26,7 @@ static bool CanLoadScenery(const GameSettings& gs)
     const TerrainSettings& ts = gs.mEnvironmentSettings.mTerrainSettings;
     const bool isPanorama = ts.mType == TerrainSettings::TYPE_PANORAMA;
     const std::string skyboxName = isPanorama ? ts.mPanoramaName : gs.mLightingSettings.mSkyboxName;
-    if (!FileSystem::Exists(FileSystem::FindPathIgnoringCase(skyboxName + "/Lighting.xml")))
+    if (!FileSystem::Exists(FileSystem::FindPath(skyboxName + "/Lighting.xml")))
     {
         TRACE_FILE_IF(ONCE_1) TRACE("Can't find the lighting for %s", skyboxName.c_str());
         return false;
@@ -48,7 +48,7 @@ static bool CanLoadScenery(const GameSettings& gs)
         int nx = 0;
         readFromXML(element, "nx", nx);
         const std::string heightmapFile = readStringFromXML(element, "heightmapFile");
-        if (nx < 3 || ((nx - 1) & (nx - 2)) != 0 || !FileSystem::Exists(FileSystem::FindPathIgnoringCase(heightmapFile)))
+        if (nx < 3 || ((nx - 1) & (nx - 2)) != 0 || !FileSystem::Exists(FileSystem::FindPath(heightmapFile)))
         {
             TRACE_FILE_IF(ONCE_1) TRACE("Panorama %s has a bad size (%d) or heightmap (%s)",
                 ts.mPanoramaName.c_str(), nx, heightmapFile.c_str());

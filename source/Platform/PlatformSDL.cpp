@@ -297,6 +297,7 @@ double Timer::GetSeconds()
 // --------------------------------------------------------------------------
 
 #include <sys/stat.h>
+#include <cctype>
 #include <fstream>
 #include <algorithm>
 
@@ -414,12 +415,57 @@ std::string FileSystem::FindPathIgnoringCase(const std::string& path)
 }
 
 //======================================================================================================================
+// Whether path starts with prefix, ignoring case and treating \ as /
+static bool StartsWithDirectory(const std::string& path, const char* prefix)
+{
+    size_t i = 0;
+    for (; prefix[i]; ++i)
+    {
+        if (i >= path.size())
+            return false;
+        char c = path[i] == '\\' ? '/' : path[i];
+        if (tolower((unsigned char)c) != tolower((unsigned char)prefix[i]))
+            return false;
+    }
+    return true;
+}
+
+//======================================================================================================================
+std::string FileSystem::FindPath(const std::string& path)
+{
+    if (path.empty() || Exists(path))
+        return path;
+
+    const bool isUserPath = StartsWithDirectory(path, "UserData/") || StartsWithDirectory(path, "UserSettings/");
+    std::string userPath;
+    if (isUserPath)
+    {
+        static const std::string prefPath = GetPrefPath();
+        userPath = prefPath + path;
+        if (Exists(userPath))
+            return userPath;
+    }
+
+    std::string resolved = FindPathIgnoringCase(path);
+    if (resolved != path)
+        return resolved;
+
+    if (isUserPath)
+    {
+        resolved = FindPathIgnoringCase(userPath);
+        if (resolved != userPath)
+            return resolved;
+    }
+    return path;
+}
+
+//======================================================================================================================
 FILE* FileSystem::OpenFile(const std::string& path, const char* mode)
 {
     FILE* file = fopen(path.c_str(), mode);
     if (!file && mode && mode[0] == 'r')
     {
-        const std::string resolved = FindPathIgnoringCase(path);
+        const std::string resolved = FindPath(path);
         if (resolved != path)
             file = fopen(resolved.c_str(), mode);
     }

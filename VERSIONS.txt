@@ -1,5 +1,7 @@
 Version 1.7.0
 - Fix aeroplanes not being drawn, apart from parts like the landing gear, on some older graphics cards (thanks fossFriend for reporting and testing)
+- Fix user-made aeroplanes not loading. Files in UserData and UserSettings are now found in the user directory
+- Fix missing glider sounds on older aeroplanes, including the Bedlam and Sopwith Pup, that use the stereo sounds PicaSim no longer has
 - Ground effect is closer to the standard figures, starting from about three quarters of the wingspan above the ground and getting stronger lower down
 - Ground effect now also reduces the wing's downwash on the tail, so aeroplanes pitch nose-down slightly as they get close to the ground
 - Ground effect now works on the Magpie, the Sopwith Pup's top wing and the MaxBee's tail
