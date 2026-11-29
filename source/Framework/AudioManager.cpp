@@ -290,6 +290,45 @@ AudioManager::Channel::Channel()
 }
 
 //======================================================================================================================
+// Opens a sound file, allowing for older aeroplanes that refer to sounds that have since moved or been replaced:
+// - The stereo sounds in SystemData/Audio were replaced with mono ones (e.g. Glider22050Stereo.raw became
+//   Glider22050Mono.raw), so if a file with Stereo in its name is missing, the Mono one is tried.
+// - User aeroplanes often refer to copies of the system sounds in UserData/Audio, so if one of those is missing,
+//   the same file in SystemData/Audio is tried.
+static FILE* OpenSoundFile(const char* soundFile)
+{
+    std::vector<std::string> files;
+    files.push_back(soundFile);
+    const std::string userAudio = "UserData/Audio/";
+    if (files[0].compare(0, userAudio.size(), userAudio) == 0)
+        files.push_back("SystemData/Audio/" + files[0].substr(userAudio.size()));
+
+    // Try each file as named, then its Mono version
+    std::vector<std::string> candidates;
+    for (const std::string& file : files)
+    {
+        candidates.push_back(file);
+        size_t pos = file.rfind("Stereo");
+        if (pos != std::string::npos)
+            candidates.push_back(std::string(file).replace(pos, 6, "Mono"));
+    }
+
+    for (size_t i = 0; i != candidates.size(); ++i)
+    {
+        FILE* file = FileSystem::OpenFile(candidates[i], "rb");
+        if (file)
+        {
+            if (i > 0)
+            {
+                TRACE_FILE_IF(ONCE_1) TRACE("Using sound file %s for %s", candidates[i].c_str(), soundFile);
+            }
+            return file;
+        }
+    }
+    return nullptr;
+}
+
+//======================================================================================================================
 AudioManager::Sound::Sound(const char* soundFile, int sampleFrequency, bool stereo, bool loop, bool normaliseOnLoad)
     : mRefCount(1)
     , mSoundData(nullptr)
@@ -305,7 +344,7 @@ AudioManager::Sound::Sound(const char* soundFile, int sampleFrequency, bool ster
     mNormaliseOnLoad = normaliseOnLoad;
 
     // Load raw PCM file
-    FILE* file = FileSystem::OpenFile(soundFile, "rb");
+    FILE* file = OpenSoundFile(soundFile);
     if (!file)
     {
         TRACE_FILE_IF(ONCE_1) TRACE("Failed to open sound file: %s", soundFile);

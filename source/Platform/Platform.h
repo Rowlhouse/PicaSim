@@ -201,9 +201,16 @@ public:
         // Data files sometimes name other files with the wrong letter case, which works on Windows and
         // (usually) macOS but not on Linux, Android or iOS devices. FindPathIgnoringCase returns path
         // unchanged if it exists, otherwise an existing path that matches it ignoring case, or path
-        // unchanged if there's none. OpenFile is fopen, retrying with the case corrected when opening
-        // for reading fails. Both only search directories when the path as given doesn't exist.
+        // unchanged if there's none. It only searches directories when the path as given doesn't exist.
         static std::string FindPathIgnoringCase(const std::string& path);
+
+        // Data files name user files with paths starting UserData/ or UserSettings/, from when those
+        // directories were next to data/. They're now in the user directory (GetPrefPath). FindPath
+        // returns path unchanged if it exists, otherwise the matching file in the user directory if there
+        // is one, allowing for the letter case as FindPathIgnoringCase does, or path unchanged if not.
+        static std::string FindPath(const std::string& path);
+
+        // fopen, retrying with FindPath when opening for reading fails
         static FILE* OpenFile(const std::string& path, const char* mode);
 
         // Directory listing

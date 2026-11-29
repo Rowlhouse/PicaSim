@@ -17,16 +17,17 @@
 
 #define DEBUG_SAVE_EXPANDED_TEXTURES 0
 
-// Whether a skybox image exists, allowing for a name with the wrong letter case (the texture loader allows
-// for that too). On iOS, relative paths are resolved to the app bundle.
+// Whether a skybox image exists, allowing for a name with the wrong letter case or in the user directory (the
+// texture loader allows for those too). On iOS, relative paths are also looked for in the app bundle.
 static bool FileExists(const char* path)
 {
-    std::string resolved = path;
+    if (FileSystem::Exists(FileSystem::FindPath(path)))
+        return true;
 #if defined(PS_PLATFORM_IOS)
     if (path[0] != '/' && path[0] != '.')
-        resolved = FileSystem::GetBasePath() + "/data/" + path;
+        return FileSystem::Exists(FileSystem::FindPathIgnoringCase(FileSystem::GetBasePath() + "/data/" + path));
 #endif
-    return FileSystem::Exists(FileSystem::FindPathIgnoringCase(resolved));
+    return false;
 }
 
 //======================================================================================================================
