@@ -1,0 +1,44 @@
+name: Docs Check
+
+# Checks docs/AeroplaneXML.md against the code and the supplied aeroplanes and aerofoils. Anything it
+# finds, such as a new setting that isn't described, is shown as a warning. It never fails the run.
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: docs-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  aeroplane-xml:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the Aeroplane.xml reference
+        run: |
+          set +e
+          output=$(python3 -I docs/check_aeroplane_doc.py 2>&1)
+          status=$?
+          echo "$output"
+          if [ $status -ne 0 ]; then
+            echo "### Aeroplane.xml reference" >> "$GITHUB_STEP_SUMMARY"
+            while IFS= read -r line; do
+              case "$line" in
+                "No problems found"|*" problems found") ;;
+                *)
+                  echo "::warning file=docs/AeroplaneXML.md::$line"
+                  echo "- $line" >> "$GITHUB_STEP_SUMMARY"
+                  ;;
+              esac
+            done <<< "$output"
+          fi
+          exit 0
