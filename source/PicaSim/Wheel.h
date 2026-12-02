@@ -40,6 +40,11 @@ public:
     /// Forces the brake - use when crashed
     void SetBrake(float brake);
 
+    /// Where to draw the wheel, in the aeroplane's axes as the file gives them (after scaling): the top of the
+    /// suspension, the wheel's centre at the suspension's current length, and the axle and up directions (turned by
+    /// the steering).
+    void GetDrawInfo(Vector3& top, Vector3& centre, Vector3& axle, Vector3& up, float& radius) const;
+
 private:
     // Pretty much constant stuff
     class Aeroplane*  mAeroplane;
@@ -49,6 +54,7 @@ private:
     float             mRetractionPerChannel[Controller::MAX_CHANNELS];
     btRaycastVehicle* mRaycastVehicle;
     int               mWheel;
+    Transform         mOffset;  ///< From the aeroplane's axes to the rigid body's
     float             mOriginalSuspensionLength;
     float             mUnretractedDrag;
     float             mBasicBrake;

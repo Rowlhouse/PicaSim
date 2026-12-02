@@ -104,6 +104,7 @@ public:
 
     /// Gets the named wheel, if it exists
     const Wheel* GetWheel(const std::string& name) const;
+    const Wheels& GetWheels() const {return mWheels;}
 
     /// Gets the named gyro, if it exists
     const Gyro* GetGyro(const std::string& name) const;
