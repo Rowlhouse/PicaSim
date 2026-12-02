@@ -25,7 +25,11 @@ jobs:
       
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
-      
+        with:
+          # Only our own manifest. Submodules can have their own (ImGuizmo has an example one), and finding more
+          # than one makes run-vcpkg give up.
+          vcpkgJsonGlob: 'vcpkg.json'
+
       - name: Configure CMake
         run: |
           cmake --preset windows-x64
