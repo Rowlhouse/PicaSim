@@ -21,6 +21,9 @@ float GetEffectiveFloat(const XmlText& xml, int element, const std::string& attr
 /// Sets the value PicaSim would use, by changing the element it comes from. Returns false if nothing changed.
 bool SetEffectiveFloat(XmlText& xml, int element, const std::string& attribute, float value);
 
+/// The element that this one copies, or -1 if it doesn't copy one (or the one it names isn't there)
+int GetCopySource(const XmlText& xml, int element);
+
 /// The element whose attribute PicaSim would read for this element, and whether the value is flipped
 int GetValueSource(const XmlText& xml, int element, const std::string& attribute, bool& flipped);
 

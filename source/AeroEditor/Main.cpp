@@ -191,6 +191,7 @@ int main(int argc, char* argv[])
     std::string screenshotFile;
     bool setView = false;
     float viewYaw = 0.0f, viewPitch = 0.0f;
+    std::vector<std::pair<int, float>> controls;
     bool usageError = false;
     if (fly)
     {
@@ -221,6 +222,11 @@ int main(int argc, char* argv[])
                 viewYaw = (float) atof(argv[++i]);
                 viewPitch = (float) atof(argv[++i]);
             }
+            else if (arg == "--control" && i + 2 < argc)
+            {
+                int channel = atoi(argv[++i]);
+                controls.push_back(std::make_pair(channel, (float) atof(argv[++i])));
+            }
             else if (arg == "--screenshot" && i + 1 < argc)
                 screenshotFile = argv[++i];
             else if (arg[0] != '-' && fileToOpen.empty())
@@ -234,7 +240,7 @@ int main(int argc, char* argv[])
         printf("Usage:\n"
                "  AeroEditor [aeroplane settings file or Aeroplane.xml]\n"
                "             [--select <name>] [--focus <panel>] [--view <yaw> <pitch>]\n"
-               "             [--screenshot <file.png>]\n"
+               "             [--control <channel> <value>] [--screenshot <file.png>]\n"
                "  AeroEditor --fly <aeroplane settings file> [more files...]\n"
                "  AeroEditor --test\n"
                "  AeroEditor --problems\n"
@@ -306,6 +312,8 @@ int main(int argc, char* argv[])
                     app.SetTestOptions(selectName, focusWindow, screenshotFile);
                     if (setView)
                         app.SetTestView(viewYaw, viewPitch);
+                    for (const auto& control : controls)
+                        app.SetTestControl(control.first, control.second);
                     result = app.Run(fileToOpen);
                 }
                 host.Terminate();

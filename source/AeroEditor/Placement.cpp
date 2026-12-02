@@ -24,24 +24,32 @@ bool MirrorFlips(const std::string& attribute)
 }
 
 //======================================================================================================================
+int GetCopySource(const XmlText& xml, int element)
+{
+    const XmlText::Element& e = xml.GetElement(element);
+    const std::string* copy = e.GetAttribute("copy");
+    if (!copy || copy->empty() || (e.mName != "Wing" && e.mName != "PropellerEngine"))
+        return -1;
+    for (int i = 0 ; i != xml.GetNumElements() ; ++i)
+    {
+        const XmlText::Element& source = xml.GetElement(i);
+        const std::string* name = source.GetAttribute("name");
+        if (i != element && source.mName == e.mName && name && *name == *copy)
+            return i;
+    }
+    return -1;
+}
+
+//======================================================================================================================
 int GetValueSource(const XmlText& xml, int element, const std::string& attribute, bool& flipped)
 {
     const XmlText::Element& e = xml.GetElement(element);
     flipped = e.mName == "Wing" && IsTrue(e.GetAttribute("mirror")) && MirrorFlips(attribute);
     if (e.GetAttribute(attribute))
         return element;
-
-    const std::string* copy = e.GetAttribute("copy");
-    if (copy && !copy->empty() && (e.mName == "Wing" || e.mName == "PropellerEngine"))
-    {
-        for (int i = 0 ; i != xml.GetNumElements() ; ++i)
-        {
-            const XmlText::Element& source = xml.GetElement(i);
-            const std::string* name = source.GetAttribute("name");
-            if (i != element && source.mName == e.mName && name && *name == *copy)
-                return source.GetAttribute(attribute) ? i : element;
-        }
-    }
+    int source = GetCopySource(xml, element);
+    if (source >= 0 && xml.GetElement(source).GetAttribute(attribute))
+        return source;
     return element;
 }
 

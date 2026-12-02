@@ -31,6 +31,7 @@ const char* DETAILS_WINDOW = "Details";
 const char* HELP_WINDOW = "Help";
 const char* VIEW_WINDOW = "View";
 const char* SUMMARY_WINDOW = "Summary";
+const char* CONTROLS_WINDOW = "Controls";
 const char* PROBLEMS_WINDOW = "Problems";
 
 const ImVec4 UNKNOWN_COLOUR(1.0f, 0.65f, 0.3f, 1.0f);
@@ -98,7 +99,7 @@ EditorApp::EditorApp(EditorHost& host)
     : mHost(host), mView(host, mKeys), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
       mShowOpenWindow(false), mOpenSaveAsPopup(false),
       mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false),
-      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
+      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
       mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
 {
     mFilter[0] = 0;
@@ -258,6 +259,11 @@ int EditorApp::Run(const std::string& fileToOpen)
         OpenFile(fileToOpen);
     else
         mShowOpenWindow = true;
+    for (const auto& control : mTestControls)
+    {
+        if (control.first >= 0 && control.first < Controller::MAX_CHANNELS)
+            mController.SetControl((Controller::Channel) control.first, control.second);
+    }
 
     if (!mTestSelectName.empty())
     {
@@ -403,6 +409,7 @@ void EditorApp::Frame()
     DrawDetails();
     DrawView();
     DrawSummary();
+    DrawControls();
     DrawProblems();
     DrawHelp();
     DrawOpenWindow();
@@ -467,6 +474,7 @@ void EditorApp::SetUpDefaultLayout(unsigned dockspaceID, bool force)
     ImGui::DockBuilderDockWindow(DETAILS_WINDOW, right);
     ImGui::DockBuilderDockWindow(HELP_WINDOW, bottom);
     ImGui::DockBuilderDockWindow(SUMMARY_WINDOW, bottom);
+    ImGui::DockBuilderDockWindow(CONTROLS_WINDOW, bottom);
     ImGui::DockBuilderDockWindow(PROBLEMS_WINDOW, bottom);
     ImGui::DockBuilderFinish(dockspaceID);
 }
@@ -599,13 +607,14 @@ void EditorApp::DrawMenuBar()
         ImGui::MenuItem(DETAILS_WINDOW, nullptr, &mShowDetails);
         ImGui::MenuItem(VIEW_WINDOW, nullptr, &mShowView);
         ImGui::MenuItem(SUMMARY_WINDOW, nullptr, &mShowSummary);
+        ImGui::MenuItem(CONTROLS_WINDOW, nullptr, &mShowControls);
         ImGui::MenuItem(HELP_WINDOW, nullptr, &mShowHelp);
         ImGui::MenuItem(PROBLEMS_WINDOW, nullptr, &mShowProblems);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout"))
         {
             mResetLayout = true;
-            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowHelp = mShowProblems = true;
+            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowHelp = mShowProblems = true;
         }
         ImGui::EndMenu();
     }
@@ -1145,6 +1154,27 @@ void EditorApp::DrawSummary()
 }
 
 //======================================================================================================================
+void EditorApp::DrawControls()
+{
+    if (!mShowControls)
+        return;
+    if (ImGui::Begin(CONTROLS_WINDOW, &mShowControls))
+    {
+        if (mDocument.IsOpen())
+        {
+            int clicked = mControls.Draw(mController, mDocument.GetAeroplane());
+            if (clicked >= 0)
+                mSelected = clicked;
+        }
+        else
+        {
+            ImGui::TextDisabled("Nothing open");
+        }
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
 void EditorApp::DrawProblems()
 {
     if (mProblemsChangeCount != mDocument.GetChangeCount())
@@ -1338,6 +1368,7 @@ void EditorApp::OpenFile(const std::string& path)
     if (mDocument.Open(path, error))
     {
         mSelected = -1;
+        ControlsPanel::CentreAll(mController);
         mShowOpenWindow = false;
     }
     else

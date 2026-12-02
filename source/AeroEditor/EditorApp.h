@@ -7,6 +7,7 @@
 #include "EditorView.h"
 #include "KeyBindings.h"
 #include "SummaryPanel.h"
+#include "ControlsPanel.h"
 #include "Validation.h"
 #include "Placement.h"
 
@@ -37,6 +38,8 @@ public:
     /// saves a picture of the window to screenshotFile after a few frames, then quits.
     /// Looks at the aeroplane from this direction, for screenshots
     void SetTestView(float yaw, float pitch) {mTestSetView = true; mTestYaw = yaw; mTestPitch = pitch;}
+    /// Sets a channel once the file is open, for screenshots
+    void SetTestControl(int channel, float value) {mTestControls.push_back(std::make_pair(channel, value));}
     void SetTestOptions(const std::string& selectName, const std::string& focusWindow,
                         const std::string& screenshotFile);
 
@@ -75,6 +78,7 @@ private:
     void DrawHelp();
     void DrawView();
     void DrawSummary();
+    void DrawControls();
     void DrawProblems();
     void DrawOpenWindow();
     void DrawSaveAsPopup();
@@ -115,6 +119,7 @@ private:
     KeyBindings  mKeys;
     EditorView   mView;
     SummaryPanel mSummary;
+    ControlsPanel mControls;
     EditorController mController;
     std::unique_ptr<Aeroplane> mAeroplane;
     unsigned     mBuiltChangeCount;
@@ -137,6 +142,7 @@ private:
     bool mShowDetails;
     bool mShowView;
     bool mShowSummary;
+    bool mShowControls;
     bool mShowHelp;
     bool mShowProblems;
     bool mDragging;
@@ -161,6 +167,7 @@ private:
     bool  mTestSetView;
     float mTestYaw;
     float mTestPitch;
+    std::vector<std::pair<int, float>> mTestControls;
     int         mFrameCount;
 };
 
