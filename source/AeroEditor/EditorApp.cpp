@@ -15,6 +15,7 @@
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl2.h"
 #include "ImGuizmo.h"
+#include "implot.h"
 
 #include "tinyxml.h"
 #include "stb_image_write.h"
@@ -32,6 +33,7 @@ const char* HELP_WINDOW = "Help";
 const char* VIEW_WINDOW = "View";
 const char* SUMMARY_WINDOW = "Summary";
 const char* CONTROLS_WINDOW = "Controls";
+const char* ANALYSIS_WINDOW = "Analysis";
 const char* PROBLEMS_WINDOW = "Problems";
 
 const ImVec4 UNKNOWN_COLOUR(1.0f, 0.65f, 0.3f, 1.0f);
@@ -99,7 +101,7 @@ EditorApp::EditorApp(EditorHost& host)
     : mHost(host), mView(host, mKeys), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
       mShowOpenWindow(false), mOpenSaveAsPopup(false),
       mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false),
-      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
+      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowAnalysis(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
       mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
 {
     mFilter[0] = 0;
@@ -297,6 +299,7 @@ void EditorApp::InitImGui()
 {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
+    ImPlot::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
@@ -368,6 +371,7 @@ void EditorApp::ShutdownImGui()
 {
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL2_Shutdown();
+    ImPlot::DestroyContext();
     ImGui::DestroyContext();
 }
 
@@ -410,6 +414,7 @@ void EditorApp::Frame()
     DrawView();
     DrawSummary();
     DrawControls();
+    DrawAnalysis();
     DrawProblems();
     DrawHelp();
     DrawOpenWindow();
@@ -471,6 +476,7 @@ void EditorApp::SetUpDefaultLayout(unsigned dockspaceID, bool force)
     ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.3f, &bottom, &right);
     ImGui::DockBuilderDockWindow(OUTLINE_WINDOW, left);
     ImGui::DockBuilderDockWindow(VIEW_WINDOW, centre);
+    ImGui::DockBuilderDockWindow(ANALYSIS_WINDOW, centre);
     ImGui::DockBuilderDockWindow(DETAILS_WINDOW, right);
     ImGui::DockBuilderDockWindow(HELP_WINDOW, bottom);
     ImGui::DockBuilderDockWindow(SUMMARY_WINDOW, bottom);
@@ -608,13 +614,14 @@ void EditorApp::DrawMenuBar()
         ImGui::MenuItem(VIEW_WINDOW, nullptr, &mShowView);
         ImGui::MenuItem(SUMMARY_WINDOW, nullptr, &mShowSummary);
         ImGui::MenuItem(CONTROLS_WINDOW, nullptr, &mShowControls);
+        ImGui::MenuItem(ANALYSIS_WINDOW, nullptr, &mShowAnalysis);
         ImGui::MenuItem(HELP_WINDOW, nullptr, &mShowHelp);
         ImGui::MenuItem(PROBLEMS_WINDOW, nullptr, &mShowProblems);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout"))
         {
             mResetLayout = true;
-            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowHelp = mShowProblems = true;
+            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowAnalysis = mShowHelp = mShowProblems = true;
         }
         ImGui::EndMenu();
     }
@@ -1175,6 +1182,20 @@ void EditorApp::DrawControls()
 }
 
 //======================================================================================================================
+void EditorApp::DrawAnalysis()
+{
+    if (!mShowAnalysis)
+        return;
+    if (ImGui::Begin(ANALYSIS_WINDOW, &mShowAnalysis))
+    {
+        // The wind tunnel moves the aeroplane, so put it back afterwards
+        if (mAnalysis.Draw(mAeroplane.get(), mSummary, mDocument.GetChangeCount(), mController) && mAeroplane)
+            HoldAeroplane();
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
 void EditorApp::DrawProblems()
 {
     if (mProblemsChangeCount != mDocument.GetChangeCount())
@@ -1369,6 +1390,7 @@ void EditorApp::OpenFile(const std::string& path)
     {
         mSelected = -1;
         ControlsPanel::CentreAll(mController);
+        mAnalysis.Reset();
         mShowOpenWindow = false;
     }
     else

@@ -508,9 +508,12 @@ if(PICASIM_BUILD_AEROEDITOR AND NOT ANDROID AND NOT IOS)
     file(GLOB AEROEDITOR_SOURCES CONFIGURE_DEPENDS source/AeroEditor/*.cpp source/AeroEditor/*.h)
     # ImGuizmo (MIT) gives the move and rotate manipulators
     set(IMGUIZMO_DIR ${CMAKE_SOURCE_DIR}/third_party/ImGuizmo/src)
-    add_executable(AeroEditor ${AEROEDITOR_SOURCES} ${IMGUIZMO_DIR}/ImGuizmo.cpp)
+    # ImPlot (MIT) draws the graphs
+    set(IMPLOT_DIR ${CMAKE_SOURCE_DIR}/third_party/implot)
+    add_executable(AeroEditor ${AEROEDITOR_SOURCES} ${IMGUIZMO_DIR}/ImGuizmo.cpp
+        ${IMPLOT_DIR}/implot.cpp ${IMPLOT_DIR}/implot_items.cpp)
     picasim_game_target_settings(AeroEditor)
-    target_include_directories(AeroEditor PRIVATE ${CMAKE_SOURCE_DIR}/source/AeroEditor ${IMGUIZMO_DIR})
+    target_include_directories(AeroEditor PRIVATE ${CMAKE_SOURCE_DIR}/source/AeroEditor ${IMGUIZMO_DIR} ${IMPLOT_DIR})
     target_link_libraries(AeroEditor PRIVATE PicaSimCore OpenGL::GL)
     set_target_properties(AeroEditor PROPERTIES WIN32_EXECUTABLE FALSE)
 endif()

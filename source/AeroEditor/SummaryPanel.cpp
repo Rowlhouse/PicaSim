@@ -15,20 +15,6 @@
 namespace
 {
 //======================================================================================================================
-struct Surface
-{
-    std::string mName;
-    Vector3 mCentre;      ///< In the aeroplane's axes
-    Vector3 mEnd0, mEnd1; ///< The two ends of the span
-    float mArea;
-    float mChord;
-    bool mHorizontal;
-    bool mVertical;
-    bool mFuselage;       ///< Named as part of the fuselage, such as FuselageVertical
-    bool mMainWing;
-};
-
-//======================================================================================================================
 bool ContainsIgnoringCase(const std::string& s, const char* part)
 {
     std::string lower = s;
@@ -51,24 +37,15 @@ void Row(const char* label, const char* format, ...)
 }
 
 //======================================================================================================================
-void SummaryPanel::Draw(const Aeroplane* aeroplane)
+SummaryPanel::Layout SummaryPanel::GetLayout(const Aeroplane& aeroplane) const
 {
-    if (!aeroplane || !aeroplane->GetPhysics())
-    {
-        ImGui::TextDisabled("Nothing open");
-        return;
-    }
-    const AeroplanePhysics& physics = *aeroplane->GetPhysics();
+    const AeroplanePhysics& physics = *aeroplane.GetPhysics();
     const Transform& tm = physics.GetTransform();
     const Vector3 com = tm.TransposeRotateVec(physics.GetCoMTransform().GetTrans() - tm.GetTrans());
-    const float mass = physics.GetMass();
-    const Vector3 inertia = physics.GetInertiaLocal();
-    Vector3 aabbMin, aabbMax;
-    physics.getLocalAABB(aabbMin, aabbMax);
-    const Vector3 size = aabbMax - aabbMin;
 
     // The lifting surfaces, in the aeroplane's axes
-    std::vector<Surface> surfaces;
+    Layout layout;
+    std::vector<Surface>& surfaces = layout.mSurfaces;
     for (const Wing* wing : physics.GetWings())
     {
         const Transform& w = wing->GetTMLocal();
@@ -136,13 +113,46 @@ void SummaryPanel::Draw(const Aeroplane* aeroplane)
             }
         }
     }
-    const float span = wingMaxY - wingMinY;
-    if (wingArea > 0.0f)
-        wingX /= wingArea;
-    if (tailArea > 0.0f)
-        tailX /= tailArea;
-    if (finArea > 0.0f)
-        finX /= finArea;
+    layout.mAnyWing = anyWing;
+    layout.mWingArea = wingArea;
+    layout.mSpan = wingMaxY - wingMinY;
+    layout.mMeanChord = layout.mSpan > 0.0f ? wingArea / layout.mSpan : 0.0f;
+    layout.mWingX = wingArea > 0.0f ? wingX / wingArea : 0.0f;
+    layout.mTailArea = tailArea;
+    layout.mTailX = tailArea > 0.0f ? tailX / tailArea : 0.0f;
+    layout.mFinArea = finArea;
+    layout.mFinX = finArea > 0.0f ? finX / finArea : 0.0f;
+    return layout;
+
+}
+
+//======================================================================================================================
+void SummaryPanel::Draw(const Aeroplane* aeroplane)
+{
+    if (!aeroplane || !aeroplane->GetPhysics())
+    {
+        ImGui::TextDisabled("Nothing open");
+        return;
+    }
+    const AeroplanePhysics& physics = *aeroplane->GetPhysics();
+    const Transform& tm = physics.GetTransform();
+    const Vector3 com = tm.TransposeRotateVec(physics.GetCoMTransform().GetTrans() - tm.GetTrans());
+    const float mass = physics.GetMass();
+    const Vector3 inertia = physics.GetInertiaLocal();
+    Vector3 aabbMin, aabbMax;
+    physics.getLocalAABB(aabbMin, aabbMax);
+    const Vector3 size = aabbMax - aabbMin;
+
+    Layout layout = GetLayout(*aeroplane);
+    std::vector<Surface>& surfaces = layout.mSurfaces;
+    const bool anyWing = layout.mAnyWing;
+    const float wingArea = layout.mWingArea;
+    const float span = layout.mSpan;
+    const float wingX = layout.mWingX;
+    const float tailArea = layout.mTailArea;
+    const float tailX = layout.mTailX;
+    const float finArea = layout.mFinArea;
+    const float finX = layout.mFinX;
 
     const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp;
     ImGui::SeparatorText("Mass");

@@ -8,6 +8,7 @@
 #include "KeyBindings.h"
 #include "SummaryPanel.h"
 #include "ControlsPanel.h"
+#include "AnalysisPanel.h"
 #include "Validation.h"
 #include "Placement.h"
 
@@ -79,6 +80,7 @@ private:
     void DrawView();
     void DrawSummary();
     void DrawControls();
+    void DrawAnalysis();
     void DrawProblems();
     void DrawOpenWindow();
     void DrawSaveAsPopup();
@@ -120,6 +122,7 @@ private:
     EditorView   mView;
     SummaryPanel mSummary;
     ControlsPanel mControls;
+    AnalysisPanel mAnalysis;
     EditorController mController;
     std::unique_ptr<Aeroplane> mAeroplane;
     unsigned     mBuiltChangeCount;
@@ -143,6 +146,7 @@ private:
     bool mShowView;
     bool mShowSummary;
     bool mShowControls;
+    bool mShowAnalysis;
     bool mShowHelp;
     bool mShowProblems;
     bool mDragging;

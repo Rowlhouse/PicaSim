@@ -69,6 +69,12 @@ public:
     /// The object CoM transform
     const Transform& GetCoMTransform() const {return mCoMTM;}
 
+    /// The force, and the torque about the centre of mass, applied so far before the next physics step. Gravity and
+    /// the wheels aren't included, as they're applied during the step.
+    Vector3 GetAppliedForce() const;
+    Vector3 GetAppliedTorque() const;
+    void ClearAppliedForces();
+
     /// Gets the moments of inertia in the CoM transform frame
     Vector3 GetInertiaLocal() const;
 

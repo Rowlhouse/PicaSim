@@ -1285,6 +1285,24 @@ Vector3 AeroplanePhysics::GetVelAtPoint(const Vector3 point) const
 }
 
 //======================================================================================================================
+Vector3 AeroplanePhysics::GetAppliedForce() const
+{
+    return BulletVector3ToVector3(mRigidBody->getTotalForce());
+}
+
+//======================================================================================================================
+Vector3 AeroplanePhysics::GetAppliedTorque() const
+{
+    return BulletVector3ToVector3(mRigidBody->getTotalTorque());
+}
+
+//======================================================================================================================
+void AeroplanePhysics::ClearAppliedForces()
+{
+    mRigidBody->clearForces();
+}
+
+//======================================================================================================================
 void AeroplanePhysics::ApplyWorldForceAtCoM(const Vector3& force)
 {
     mRigidBody->applyCentralForce(Vector3ToBulletVector3(force));

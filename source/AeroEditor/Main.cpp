@@ -5,6 +5,8 @@
 //     Flies each aeroplane from level flight with PicaSim's own aeroplane code, printing where it goes.
 //   AeroEditor --check-parts [aeroplane settings files...]
 //     Checks that the editor places and rotates wings as PicaSim does, for the given or all supplied aeroplanes.
+//   AeroEditor --wind-tunnel <aeroplane settings file> [more files...]
+//     Prints the wind tunnel curves, static margin and trim for each aeroplane, with the controls centred.
 //   AeroEditor --test
 //     Checks that editing files keeps them readable and unchanged apart from the edits.
 
@@ -13,6 +15,8 @@
 #include "Tests.h"
 #include "AeroDocument.h"
 #include "Placement.h"
+#include "SummaryPanel.h"
+#include "WindTunnel.h"
 #include "Wing.h"
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
@@ -84,6 +88,52 @@ bool FlyAeroplane(EditorHost& host, EditorController& controller, const std::str
 
     aeroplane.Terminate();
     return true;
+}
+
+//======================================================================================================================
+/// Prints the wind tunnel results for the aeroplane at its launch speed
+bool WindTunnel(EditorController& controller, const std::string& settingsFile)
+{
+    AeroplaneSettings as;
+    if (!as.LoadFromFile(settingsFile))
+    {
+        printf("%s: failed to load\n", settingsFile.c_str());
+        return false;
+    }
+    SilentLoadingScreen loadingScreen;
+    Aeroplane aeroplane(controller);
+    Vector3 launchPos(0, 0, 0);
+    aeroplane.Init(as, &launchPos, &loadingScreen);
+
+    SummaryPanel summary;
+    SummaryPanel::Layout layout = summary.GetLayout(aeroplane);
+    WindTunnelSettings settings;
+    settings.mAirspeed = Maximum(as.mLaunchSpeed, 5.0f);
+    settings.mArea = layout.mWingArea;
+    settings.mChord = layout.mMeanChord;
+    WindTunnelResult result = RunWindTunnel(aeroplane, settings);
+    printf("%s: %.1f m/s, area %.4f m^2, chord %.3f m, mass %.3f kg\n", settingsFile.c_str(), settings.mAirspeed,
+        settings.mArea, settings.mChord, result.mMass);
+    if (!result.mProblem.empty())
+    {
+        printf("  %s\n", result.mProblem.c_str());
+    }
+    else
+    {
+        printf("  alpha     CL      CD      CM    L/D\n");
+        for (const WindTunnelPoint& p : result.mPoints)
+            printf("  %5.1f  %6.3f  %6.3f  %6.3f  %5.1f\n", p.mAlpha, p.mCL, p.mCD, p.mCM,
+                p.mCD != 0.0f ? p.mCL / p.mCD : 0.0f);
+        if (result.mHasStaticMargin)
+            printf("  static margin %.1f%%\n", result.mStaticMargin * 100.0f);
+        if (result.mHasTrim)
+            printf("  trims at alpha %.1f, CL %.3f, L/D %.1f, %.1f m/s\n", result.mTrimAlpha, result.mTrimCL,
+                result.mTrimLD, result.mTrimSpeed);
+        else
+            printf("  doesn't trim in this range\n");
+    }
+    aeroplane.Terminate();
+    return result.mProblem.empty();
 }
 
 //======================================================================================================================
@@ -182,8 +232,9 @@ int main(int argc, char* argv[])
     if (mode == "--problems")
         return ReportProblems();
 
-    const bool fly = mode == "--fly" || mode == "--check-parts";
+    const bool fly = mode == "--fly" || mode == "--check-parts" || mode == "--wind-tunnel";
     const bool checkParts = mode == "--check-parts";
+    const bool windTunnel = mode == "--wind-tunnel";
     std::vector<std::string> settingsFiles;
     std::string fileToOpen;
     std::string selectName;
@@ -242,6 +293,7 @@ int main(int argc, char* argv[])
                "             [--select <name>] [--focus <panel>] [--view <yaw> <pitch>]\n"
                "             [--control <channel> <value>] [--screenshot <file.png>]\n"
                "  AeroEditor --fly <aeroplane settings file> [more files...]\n"
+               "  AeroEditor --wind-tunnel <aeroplane settings file> [more files...]\n"
                "  AeroEditor --test\n"
                "  AeroEditor --problems\n"
                "Run it from the data directory. --screenshot saves a picture of the window and quits.\n");
@@ -332,6 +384,11 @@ int main(int argc, char* argv[])
             {
                 if (checkParts)
                     failures += CheckParts(controller, file);
+                else if (windTunnel)
+                {
+                    if (!WindTunnel(controller, file))
+                        result = 1;
+                }
                 else if (!FlyAeroplane(host, controller, file))
                     result = 1;
             }
