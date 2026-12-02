@@ -36,6 +36,7 @@ const char* SUMMARY_WINDOW = "Summary";
 const char* CONTROLS_WINDOW = "Controls";
 const char* ANALYSIS_WINDOW = "Analysis";
 const char* TRIM_WINDOW = "Trim";
+const char* GLIDE_WINDOW = "Glide Polar";
 const char* PROBLEMS_WINDOW = "Problems";
 
 #define UNKNOWN_COLOUR (GetThemeColours().mWarning)
@@ -103,7 +104,7 @@ EditorApp::EditorApp(EditorHost& host)
     : mHost(host), mView(host, mKeys), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
       mShowOpenWindow(false), mOpenSaveAsPopup(false),
       mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false), mFocusDetailsTab(0),
-      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowAnalysis(true), mShowTrim(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
+      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowAnalysis(true), mShowTrim(true), mShowGlide(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
       mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
 {
     mFilter[0] = 0;
@@ -375,7 +376,7 @@ void EditorApp::SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* ent
         app->mRecentFiles.push_back(line + 7);
     else if (sscanf(line, "Theme=%d", &value) == 1)
         app->mTheme = (EditorTheme) std::min(std::max(value, 0), (int) NUM_THEMES - 1);
-    else if (!app->mView.ReadSetting(line) && !app->mAnalysis.ReadSetting(line))
+    else if (!app->mView.ReadSetting(line) && !app->mAnalysis.ReadSetting(line) && !app->mGlide.ReadSetting(line))
         app->mKeys.ReadSetting(line);
 }
 
@@ -390,6 +391,7 @@ void EditorApp::SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, I
         buffer->appendf("Recent=%s\n", path.c_str());
     app->mView.WriteSettings(*buffer);
     app->mAnalysis.WriteSettings(*buffer);
+    app->mGlide.WriteSettings(*buffer);
     app->mKeys.WriteSettings(*buffer);
     buffer->append("\n");
 }
@@ -444,6 +446,7 @@ void EditorApp::Frame()
     DrawControls();
     DrawAnalysis();
     DrawTrim();
+    DrawGlide();
     DrawProblems();
     DrawHelp();
     DrawOpenWindow();
@@ -518,6 +521,7 @@ void EditorApp::SetUpDefaultLayout(unsigned dockspaceID, bool force)
     ImGui::DockBuilderDockWindow(PROBLEMS_WINDOW, leftBottom);
     ImGui::DockBuilderDockWindow(VIEW_WINDOW, centreTop);
     ImGui::DockBuilderDockWindow(TRIM_WINDOW, centreBottom);
+    ImGui::DockBuilderDockWindow(GLIDE_WINDOW, centreBottom);
     ImGui::DockBuilderDockWindow(ANALYSIS_WINDOW, centreBottom);
     ImGui::DockBuilderDockWindow(SUMMARY_WINDOW, rightTop);
     ImGui::DockBuilderDockWindow(CONTROLS_WINDOW, rightTop);
@@ -551,6 +555,7 @@ void EditorApp::DockNewWindows()
         {VIEW_WINDOW,     {ANALYSIS_WINDOW, nullptr, nullptr}},
         {ANALYSIS_WINDOW, {TRIM_WINDOW, VIEW_WINDOW, nullptr}},
         {TRIM_WINDOW,     {ANALYSIS_WINDOW, VIEW_WINDOW, nullptr}},
+        {GLIDE_WINDOW,    {ANALYSIS_WINDOW, TRIM_WINDOW, VIEW_WINDOW}},
         {SUMMARY_WINDOW,  {DETAILS_WINDOW, CONTROLS_WINDOW, HELP_WINDOW}},
         {CONTROLS_WINDOW, {DETAILS_WINDOW, SUMMARY_WINDOW, HELP_WINDOW}},
         {DETAILS_WINDOW,  {SUMMARY_WINDOW, CONTROLS_WINDOW, HELP_WINDOW}},
@@ -750,13 +755,14 @@ void EditorApp::DrawMenuBar()
         ImGui::MenuItem(CONTROLS_WINDOW, nullptr, &mShowControls);
         ImGui::MenuItem(ANALYSIS_WINDOW, nullptr, &mShowAnalysis);
         ImGui::MenuItem(TRIM_WINDOW, nullptr, &mShowTrim);
+        ImGui::MenuItem(GLIDE_WINDOW, nullptr, &mShowGlide);
         ImGui::MenuItem(HELP_WINDOW, nullptr, &mShowHelp);
         ImGui::MenuItem(PROBLEMS_WINDOW, nullptr, &mShowProblems);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset to the Default Layout"))
         {
             mResetLayout = true;
-            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowAnalysis = mShowTrim = mShowHelp = mShowProblems = true;
+            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowAnalysis = mShowTrim = mShowGlide = mShowHelp = mShowProblems = true;
         }
         ImGui::SetItemTooltip("Shows every panel and puts each back in its usual place");
         ImGui::EndMenu();
@@ -787,6 +793,7 @@ void EditorApp::DrawMenuBar()
             mView.ResetSettings();
             mKeys.ResetToDefaults();
             mAnalysis.ResetOptions();
+            mGlide.ResetOptions();
             mTheme = THEME_LIGHT;
             ApplyTheme(mTheme, mUiScale);
         }
@@ -1385,6 +1392,21 @@ void EditorApp::DrawTrim()
 }
 
 //======================================================================================================================
+void EditorApp::DrawGlide()
+{
+    if (!mShowGlide)
+        return;
+    SetDefaultWindowSize();
+    if (ImGui::Begin(GLIDE_WINDOW, &mShowGlide))
+    {
+        // Working out the polar moves the aeroplane, so put it back afterwards
+        if (mGlide.Draw(mAeroplane.get(), mSummary, mDocument.GetChangeCount(), mController) && mAeroplane)
+            HoldAeroplane();
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
 void EditorApp::DrawProblems()
 {
     if (mProblemsChangeCount != mDocument.GetChangeCount())
@@ -1615,6 +1637,7 @@ void EditorApp::OpenFile(const std::string& path)
         ControlsPanel::CentreAll(mController);
         mAnalysis.Reset();
         mTrim.Reset();
+        mGlide.Reset();
         mView.ResetChosenModel();
         mShowOpenWindow = false;
         AddRecentFile(path);

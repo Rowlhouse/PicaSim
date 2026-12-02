@@ -10,6 +10,7 @@
 #include "ControlsPanel.h"
 #include "AnalysisPanel.h"
 #include "TrimPanel.h"
+#include "GlidePanel.h"
 #include "Theme.h"
 #include "Validation.h"
 #include "Placement.h"
@@ -92,6 +93,7 @@ private:
     void DrawControls();
     void DrawAnalysis();
     void DrawTrim();
+    void DrawGlide();
     void DrawProblems();
     void DrawOpenWindow();
     void DrawSaveAsPopup();
@@ -144,6 +146,7 @@ private:
     ControlsPanel mControls;
     AnalysisPanel mAnalysis;
     TrimPanel mTrim;
+    GlidePanel mGlide;
     EditorController mController;
     std::unique_ptr<Aeroplane> mAeroplane;
     unsigned     mBuiltChangeCount;
@@ -173,6 +176,7 @@ private:
     bool mShowControls;
     bool mShowAnalysis;
     bool mShowTrim;
+    bool mShowGlide;
     bool mShowHelp;
     bool mShowProblems;
     bool mDragging;

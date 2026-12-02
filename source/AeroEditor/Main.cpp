@@ -10,6 +10,8 @@
 //   AeroEditor --trim <aeroplane settings file> <speed> mass|position|tail
 //     Trims the aeroplane at the speed by changing its ballast's mass or position, or its tailplane's angle, and
 //     checks the result with the wind tunnel.
+//   AeroEditor --glide-polar <aeroplane settings file> [more files...]
+//     Prints the glide polar for each aeroplane, trimmed with the elevator at each speed.
 //   AeroEditor --test
 //     Checks that editing files keeps them readable and unchanged apart from the edits.
 
@@ -21,6 +23,7 @@
 #include "SummaryPanel.h"
 #include "WindTunnel.h"
 #include "Trim.h"
+#include "GlidePolar.h"
 #include "Wing.h"
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
@@ -244,6 +247,60 @@ bool TrimTest(EditorController& controller, const std::string& settingsFile, flo
 }
 
 //======================================================================================================================
+/// Prints the glide polar, trimmed with the elevator, from half to three times the launch speed
+bool GlidePolarTest(EditorController& controller, const std::string& settingsFile)
+{
+    AeroplaneSettings as;
+    if (!as.LoadFromFile(settingsFile))
+    {
+        printf("%s: failed to load\n", settingsFile.c_str());
+        return false;
+    }
+    SilentLoadingScreen loadingScreen;
+    Aeroplane aeroplane(controller);
+    Vector3 launchPos(0, 0, 0);
+    aeroplane.Init(as, &launchPos, &loadingScreen);
+
+    SummaryPanel summary;
+    SummaryPanel::Layout layout = summary.GetLayout(aeroplane);
+    GlidePolarSettings settings;
+    float launch = Maximum(as.mLaunchSpeed, 5.0f);
+    settings.mMinSpeed = launch * 0.5f;
+    settings.mMaxSpeed = launch * 3.0f;
+    settings.mArea = layout.mWingArea;
+    settings.mChord = layout.mMeanChord;
+    GlidePolarResult result = RunGlidePolar(aeroplane, controller, settings);
+    printf("%s: took %.0f ms\n", settingsFile.c_str(), result.mMilliseconds);
+    printf("  speed   sink    L/D  alpha  elevator\n");
+    for (const GlidePoint& p : result.mPoints)
+    {
+        if (p.mFound)
+            printf("  %5.1f  %5.2f  %5.1f  %5.1f  %6.3f\n", p.mSpeed, p.mSink, p.mLD, p.mAlpha, p.mElevator);
+        else
+            printf("  %5.1f  %s\n", p.mSpeed, p.mProblem.c_str());
+    }
+    if (result.mHasMinSink)
+        printf("  minimum sink %.2f m/s at %.1f m/s\n", result.mMinSink, result.mMinSinkSpeed);
+    if (result.mHasBestGlide)
+        printf("  best glide %.1f at %.1f m/s\n", result.mBestLD, result.mBestGlideSpeed);
+    if (!result.mProblem.empty())
+        printf("  %s\n", result.mProblem.c_str());
+
+    // And the quick version that the panel uses while something is being moved
+    GlidePolarSettings quick = settings;
+    quick.mNumSpeeds = (settings.mNumSpeeds + 1) / 2;
+    quick.mSettleSteps = 20;
+    quick.mNewSpeedSettleSteps = 60;
+    quick.mNewElevatorSettleSteps = 30;
+    GlidePolarResult quickResult = RunGlidePolar(aeroplane, controller, quick);
+    printf("  quick: minimum sink %.2f m/s at %.1f m/s, best glide %.1f at %.1f m/s, took %.0f ms\n",
+        quickResult.mMinSink, quickResult.mMinSinkSpeed, quickResult.mBestLD, quickResult.mBestGlideSpeed,
+        quickResult.mMilliseconds);
+    aeroplane.Terminate();
+    return result.mProblem.empty();
+}
+
+//======================================================================================================================
 float RotationDifference(const Transform& a, const Transform& b)
 {
     return std::max(std::max((a.RowX() - b.RowX()).GetLength(), (a.RowY() - b.RowY()).GetLength()),
@@ -345,7 +402,8 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    const bool fly = mode == "--fly" || mode == "--check-parts" || mode == "--wind-tunnel" || trim;
+    const bool glidePolar = mode == "--glide-polar";
+    const bool fly = mode == "--fly" || mode == "--check-parts" || mode == "--wind-tunnel" || trim || glidePolar;
     const bool checkParts = mode == "--check-parts";
     const bool windTunnel = mode == "--wind-tunnel";
     std::vector<std::string> settingsFiles;
@@ -420,6 +478,7 @@ int main(int argc, char* argv[])
                "  AeroEditor --fly <aeroplane settings file> [more files...]\n"
                "  AeroEditor --wind-tunnel <aeroplane settings file> [more files...]\n"
                "  AeroEditor --trim <aeroplane settings file> <speed> mass|position|tail\n"
+               "  AeroEditor --glide-polar <aeroplane settings file> [more files...]\n"
                "  AeroEditor --test\n"
                "  AeroEditor --problems\n"
                "Run it from the data directory. --screenshot saves a picture of the window and quits.\n");
@@ -517,6 +576,11 @@ int main(int argc, char* argv[])
                 else if (trim)
                 {
                     if (!TrimTest(controller, file, (float) atof(argv[3]), argv[4]))
+                        result = 1;
+                }
+                else if (glidePolar)
+                {
+                    if (!GlidePolarTest(controller, file))
                         result = 1;
                 }
                 else if (windTunnel)

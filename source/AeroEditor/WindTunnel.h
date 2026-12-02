@@ -58,6 +58,11 @@ struct WindTunnelResult
     std::string mProblem;
 };
 
+/// Measures one angle of attack at one airspeed, letting the wash, servos and propellers settle for numSteps physics
+/// steps first. The aeroplane is left wherever the measurement put it.
+WindTunnelPoint MeasureWindTunnelPoint(Aeroplane& aeroplane, float alpha, float airspeed, float area, float chord,
+    int numSteps);
+
 /// Runs the measurement. The aeroplane is left wherever the measurement put it, so the caller needs to put it back.
 WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& settings);
 

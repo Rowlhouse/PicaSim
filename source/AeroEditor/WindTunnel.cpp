@@ -76,6 +76,13 @@ WindTunnelPoint MeasureAt(Aeroplane& aeroplane, float alpha, float airspeed, flo
 }
 
 //======================================================================================================================
+WindTunnelPoint MeasureWindTunnelPoint(Aeroplane& aeroplane, float alpha, float airspeed, float area, float chord,
+    int numSteps)
+{
+    return MeasureAt(aeroplane, alpha, airspeed, area, chord, numSteps);
+}
+
+//======================================================================================================================
 WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& settings)
 {
     const auto startTime = std::chrono::steady_clock::now();
