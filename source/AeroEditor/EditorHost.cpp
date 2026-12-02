@@ -38,7 +38,8 @@ bool EditorHost::Init()
 {
     SetHost(this);
 
-    // Flat ground at zero height, generated rather than loaded, and calm air
+    // Flat ground, generated rather than loaded, and calm air. The ground ends up a few metres above zero, so use
+    // the terrain height rather than assuming it's zero.
     EnvironmentSettings& es = mGameSettings.mEnvironmentSettings;
     TerrainSettings& ts = es.mTerrainSettings;
     ts.mType = TerrainSettings::TYPE_MIDPOINT_DISPLACEMENT;

@@ -40,7 +40,8 @@ Aeroplane::~Aeroplane()
 //======================================================================================================================
 void Aeroplane::Init(const AeroplaneSettings& as,
                      const Vector3* basicLaunchPos,
-                     LoadingScreenHelper* loadingScreen)
+                     LoadingScreenHelper* loadingScreen,
+                     const std::string* aeroplaneXml)
 {
     TRACE_METHOD_ONLY(ONCE_2);
     mAeroplaneSettings = as;
@@ -52,7 +53,33 @@ void Aeroplane::Init(const AeroplaneSettings& as,
     GetFileChecksum(mChecksum, aeroplaneFile.c_str());
 
     TiXmlDocument doc;
-    bool ok = LoadXMLDocument(doc, aeroplaneFile);
+    bool ok;
+    if (aeroplaneXml)
+    {
+        // Convert line endings as TiXmlDocument::LoadFile does, so it's read just as the file would be
+        std::string text;
+        text.reserve(aeroplaneXml->size());
+        for (size_t i = 0 ; i != aeroplaneXml->size() ; ++i)
+        {
+            char c = (*aeroplaneXml)[i];
+            if (c == '\r')
+            {
+                text += '\n';
+                if (i + 1 < aeroplaneXml->size() && (*aeroplaneXml)[i + 1] == '\n')
+                    ++i;
+            }
+            else
+            {
+                text += c;
+            }
+        }
+        doc.Parse(text.c_str());
+        ok = !doc.Error();
+    }
+    else
+    {
+        ok = LoadXMLDocument(doc, aeroplaneFile);
+    }
     if (!ok)
     {
         const Language language = SimHost::Get().GetSettings().mOptions.mLanguage;

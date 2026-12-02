@@ -54,6 +54,7 @@ public:
     void RemoveAeroplane(Aeroplane* aeroplane) OVERRIDE;
 
     const Viewport& GetMainViewport() const OVERRIDE {return *mViewport;}
+    Viewport* GetViewport() {return mViewport;}
 
     ParticleEngine& GetParticleEngine() OVERRIDE {return mParticleEngine;}
 

@@ -1,0 +1,1116 @@
+#include "EditorApp.h"
+#include "Aeroplane.h"
+#include "AeroplanePhysics.h"
+#include "Environment.h"
+
+#include "Platform.h"
+#include "../Platform/Window.h"
+#include "../Framework/Graphics.h"
+
+#include "imgui.h"
+#include "imgui_internal.h"
+#include "imgui_impl_opengl3.h"
+#include "imgui_impl_sdl2.h"
+
+#include "tinyxml.h"
+#include "stb_image_write.h"
+
+#include <SDL.h>
+#include <algorithm>
+#include <cstring>
+#include <set>
+
+namespace
+{
+const char* OUTLINE_WINDOW = "Outline";
+const char* DETAILS_WINDOW = "Details";
+const char* HELP_WINDOW = "Help";
+const char* VIEW_WINDOW = "View";
+
+const ImVec4 UNKNOWN_COLOUR(1.0f, 0.65f, 0.3f, 1.0f);
+const ImVec4 NOT_USED_COLOUR(0.6f, 0.6f, 0.6f, 1.0f);
+
+//======================================================================================================================
+bool EndsWith(const std::string& s, const std::string& suffix)
+{
+    return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+//======================================================================================================================
+std::string Lower(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {return (char) tolower(c);});
+    return s;
+}
+
+//======================================================================================================================
+void HelpTooltip(const SettingHelp* help)
+{
+    if (!help || !ImGui::BeginItemTooltip())
+        return;
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+    ImGui::TextUnformatted(help->mDescription.c_str());
+    if (!help->mDefault.empty())
+        ImGui::TextDisabled("Default: %s %s", help->mDefault.c_str(), help->mUnits.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+}
+
+//======================================================================================================================
+/// Reads XML text as TiXmlDocument::LoadFile would, converting line endings first
+bool ParseLikeFile(const std::string& text, TiXmlDocument& doc)
+{
+    std::string lf;
+    lf.reserve(text.size());
+    for (size_t i = 0 ; i != text.size() ; ++i)
+    {
+        if (text[i] == '\r')
+        {
+            lf += '\n';
+            if (i + 1 < text.size() && text[i + 1] == '\n')
+                ++i;
+        }
+        else
+        {
+            lf += text[i];
+        }
+    }
+    doc.Parse(lf.c_str());
+    return !doc.Error();
+}
+
+//======================================================================================================================
+class SilentLoadingScreen : public LoadingScreenHelper
+{
+public:
+    void Update(const char*) OVERRIDE {}
+};
+}
+
+//======================================================================================================================
+EditorApp::EditorApp(EditorHost& host)
+    : mHost(host), mView(host), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
+      mShowOpenWindow(false), mOpenSaveAsPopup(false),
+      mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mPendingAction(PENDING_NONE),
+      mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
+{
+    mFilter[0] = 0;
+    mNewName[0] = 0;
+}
+
+//======================================================================================================================
+EditorApp::~EditorApp()
+{
+    if (mAeroplane)
+        mAeroplane->Terminate();
+}
+
+//======================================================================================================================
+Vector3 EditorApp::GetHoldPosition() const
+{
+    // Clear of the ground, which isn't quite at zero height
+    float clearance = 3.0f;
+    if (mAeroplane && mAeroplane->GetPhysics())
+        clearance = std::max(clearance, mAeroplane->GetPhysics()->getAABBRadius() + 1.0f);
+    return Vector3(0, 0, Environment::GetTerrain().GetTerrainHeight(0.0f, 0.0f, true) + clearance);
+}
+
+//======================================================================================================================
+void EditorApp::HoldAeroplane()
+{
+    Transform tm;
+    tm.SetIdentity();
+    tm.SetTrans(GetHoldPosition());
+    mAeroplane->SetTransform(tm, Vector3(0, 0, 0), Vector3(0, 0, 0));
+}
+
+//======================================================================================================================
+void EditorApp::UpdateAeroplane()
+{
+    if (mBuiltChangeCount == mDocument.GetChangeCount())
+        return;
+    mBuiltChangeCount = mDocument.GetChangeCount();
+
+    if (!mDocument.IsOpen())
+    {
+        if (mAeroplane)
+        {
+            mAeroplane->Terminate();
+            mAeroplane.reset();
+        }
+        mBuildProblem.clear();
+        return;
+    }
+
+    // Check that PicaSim will be able to read it, as it would otherwise fall back to the default aeroplane
+    TiXmlDocument aeroplaneDoc;
+    if (!ParseLikeFile(mDocument.GetAeroplane().GetText(), aeroplaneDoc))
+    {
+        mBuildProblem = std::string("PicaSim can't read the aeroplane file: ") + aeroplaneDoc.ErrorDesc();
+        return;
+    }
+
+    AeroplaneSettings as;
+    if (mDocument.HasSettings())
+    {
+        TiXmlDocument settingsDoc;
+        if (ParseLikeFile(mDocument.GetSettings().GetText(), settingsDoc))
+            as.ReadFromDoc(settingsDoc, true);
+    }
+    as.mName = mDocument.GetAeroplaneName();
+
+    bool firstBuild = !mAeroplane;
+    if (mAeroplane)
+        mAeroplane->Terminate();
+    else
+        mAeroplane = std::make_unique<Aeroplane>(mController);
+
+    SilentLoadingScreen loadingScreen;
+    Vector3 position = GetHoldPosition();
+    mAeroplane->Init(as, &position, &loadingScreen, &mDocument.GetAeroplane().GetText());
+    HoldAeroplane();
+    mBuildProblem.clear();
+
+    if (firstBuild)
+        mView.ResetCamera(mAeroplane->GetPhysics()->getAABBRadius() * 2.0f);
+}
+
+//======================================================================================================================
+int EditorApp::Run(const std::string& fileToOpen)
+{
+    InitImGui();
+
+    if (!mHelp.Load())
+        ShowMessage("Couldn't find docs/AeroplaneXML.md, so there won't be any descriptions of the settings.");
+
+    if (!fileToOpen.empty())
+        OpenFile(fileToOpen);
+    else
+        mShowOpenWindow = true;
+
+    if (!mTestSelectName.empty())
+    {
+        const XmlText& xml = mDocument.GetAeroplane();
+        for (int i = 0 ; i != xml.GetNumElements() && mSelected < 0 ; ++i)
+        {
+            const std::string* name = xml.GetElement(i).GetAttribute("name");
+            if ((name && *name == mTestSelectName) || xml.GetElement(i).mName == mTestSelectName)
+                mSelected = i;
+        }
+    }
+
+    while (!mQuit)
+    {
+        SDL_Event event;
+        while (SDL_PollEvent(&event))
+        {
+            ImGui_ImplSDL2_ProcessEvent(&event);
+            if (event.type == SDL_QUIT)
+                RequestAction(PENDING_QUIT);
+        }
+        Frame();
+    }
+
+    ShutdownImGui();
+    return 0;
+}
+
+//======================================================================================================================
+void EditorApp::InitImGui()
+{
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+
+    // Keep the layout in the user directory, not the data directory
+    mIniPath = FileSystem::GetPrefPath() + "AeroEditor.ini";
+    io.IniFilename = mIniPath.c_str();
+
+    Window& window = Window::GetInstance();
+    ImGui_ImplSDL2_InitForOpenGL(window.GetSDLWindow(), window.GetGLContext());
+#if defined(PICASIM_MACOS)
+    ImGui_ImplOpenGL3_Init("#version 120");
+#else
+    ImGui_ImplOpenGL3_Init("#version 130");
+#endif
+
+    ImGui::StyleColorsDark();
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowRounding = 2.0f;
+    style.FrameRounding = 2.0f;
+
+    float dpi = 96.0f;
+    SDL_GetDisplayDPI(0, &dpi, nullptr, nullptr);
+    float scale = std::min(std::max(dpi / 96.0f, 1.0f), 3.0f);
+    if (!io.Fonts->AddFontFromFileTTF("Fonts/FontRegular.ttf", 16.0f * scale))
+        io.Fonts->AddFontDefault();
+    style.ScaleAllSizes(scale);
+}
+
+//======================================================================================================================
+void EditorApp::ShutdownImGui()
+{
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplSDL2_Shutdown();
+    ImGui::DestroyContext();
+}
+
+//======================================================================================================================
+void EditorApp::Frame()
+{
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui_ImplSDL2_NewFrame();
+    ImGui::NewFrame();
+
+    // The selection can go out of range after undo, or edits elsewhere
+    if (mSelected >= mDocument.GetAeroplane().GetNumElements())
+        mSelected = -1;
+
+    HandleShortcuts();
+    DrawMenuBar();
+
+    ImGuiID dockspaceID = ImGui::DockSpaceOverViewport();
+    if (!mLayoutDone)
+    {
+        SetUpDefaultLayout(dockspaceID);
+        mLayoutDone = true;
+    }
+
+    UpdateAeroplane();
+    if (mAeroplane)
+    {
+        // Run the aeroplane's updates, so the graphics follow the physics and the controls, then hold it still
+        const float deltaTime = 1.0f / 60.0f;
+        mHost.Update(deltaTime);
+        RenderManager::GetInstance().Update(deltaTime, deltaTime);
+        HoldAeroplane();
+    }
+
+    mHelpSetting = nullptr;
+    DrawOutline();
+    DrawDetails();
+    DrawView();
+    DrawHelp();
+    DrawOpenWindow();
+    DrawSaveAsPopup();
+    DrawUnsavedPopup();
+    DrawMessagePopup();
+    UpdateWindowTitle();
+
+    ImGui::Render();
+    int width, height;
+    SDL_GL_GetDrawableSize(Window::GetInstance().GetSDLWindow(), &width, &height);
+    glViewport(0, 0, width, height);
+    glClearColor(0.1f, 0.1f, 0.12f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+    if (!mTestScreenshotFile.empty() && ++mFrameCount == 150)
+    {
+        std::vector<unsigned char> pixels(width * height * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        stbi_flip_vertically_on_write(1);
+        stbi_write_png(mTestScreenshotFile.c_str(), width, height, 4, pixels.data(), width * 4);
+        mQuit = true;
+    }
+
+    Window::GetInstance().SwapBuffers();
+}
+
+//======================================================================================================================
+void EditorApp::SetTestOptions(const std::string& selectName, const std::string& screenshotFile)
+{
+    mTestSelectName = selectName;
+    mTestScreenshotFile = screenshotFile;
+}
+
+//======================================================================================================================
+void EditorApp::SetUpDefaultLayout(unsigned dockspaceID)
+{
+    // Only when there's no saved layout
+    ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceID);
+    if (node && node->IsSplitNode())
+        return;
+
+    ImGui::DockBuilderRemoveNode(dockspaceID);
+    ImGui::DockBuilderAddNode(dockspaceID, ImGuiDockNodeFlags_DockSpace);
+    ImGui::DockBuilderSetNodeSize(dockspaceID, ImGui::GetMainViewport()->WorkSize);
+    ImGuiID left, rest, right, centre, bottom;
+    ImGui::DockBuilderSplitNode(dockspaceID, ImGuiDir_Left, 0.2f, &left, &rest);
+    ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, 0.38f, &right, &centre);
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.3f, &bottom, &right);
+    ImGui::DockBuilderDockWindow(OUTLINE_WINDOW, left);
+    ImGui::DockBuilderDockWindow(VIEW_WINDOW, centre);
+    ImGui::DockBuilderDockWindow(DETAILS_WINDOW, right);
+    ImGui::DockBuilderDockWindow(HELP_WINDOW, bottom);
+    ImGui::DockBuilderFinish(dockspaceID);
+}
+
+//======================================================================================================================
+void EditorApp::HandleShortcuts()
+{
+    const ImGuiInputFlags global = ImGuiInputFlags_RouteGlobal;
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, global))
+        RequestAction(PENDING_OPEN);
+    if (mDocument.IsOpen() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, global))
+        SaveOrAskForName();
+    // Leave undo to text boxes while typing
+    if (!ImGui::GetIO().WantTextInput)
+    {
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, global))
+            mDocument.Undo();
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, global) ||
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, global))
+            mDocument.Redo();
+    }
+}
+
+//======================================================================================================================
+void EditorApp::DrawMenuBar()
+{
+    if (!ImGui::BeginMainMenuBar())
+        return;
+
+    if (ImGui::BeginMenu("File"))
+    {
+        if (ImGui::MenuItem("Open...", "Ctrl+O"))
+            RequestAction(PENDING_OPEN);
+        if (ImGui::MenuItem("Save", "Ctrl+S", false, mDocument.IsOpen()))
+            SaveOrAskForName();
+        if (ImGui::MenuItem("Save as User Aeroplane...", nullptr, false, mDocument.IsOpen()))
+        {
+            strncpy(mNewName, mDocument.GetTitle().c_str(), sizeof(mNewName) - 1);
+            mNewName[sizeof(mNewName) - 1] = 0;
+            mOpenSaveAsPopup = true;
+        }
+        if (ImGui::MenuItem("Close", nullptr, false, mDocument.IsOpen()))
+            RequestAction(PENDING_CLOSE);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Exit"))
+            RequestAction(PENDING_QUIT);
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Edit"))
+    {
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, mDocument.CanUndo()))
+            mDocument.Undo();
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, mDocument.CanRedo()))
+            mDocument.Redo();
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Options"))
+    {
+        ImGui::MenuItem("Allow saving supplied aeroplanes", nullptr, &mAllowSavingSuppliedAeroplanes);
+        ImGui::SetItemTooltip("Normally, saving a supplied aeroplane saves a copy as a user aeroplane instead.");
+        ImGui::EndMenu();
+    }
+
+    if (mDocument.IsOpen())
+    {
+        ImGui::Separator();
+        ImGui::TextDisabled("%s%s", mDocument.GetAeroplanePath().c_str(), mDocument.IsModified() ? " (changed)" : "");
+    }
+    ImGui::EndMainMenuBar();
+}
+
+//======================================================================================================================
+std::string EditorApp::GetLabel(int element) const
+{
+    const XmlText::Element& e = mDocument.GetAeroplane().GetElement(element);
+    std::string label = e.mName;
+    const std::string* name = e.GetAttribute("name");
+    if (name && !name->empty())
+        label += "  " + *name;
+    return label;
+}
+
+//======================================================================================================================
+void EditorApp::DrawOutline()
+{
+    if (ImGui::Begin(OUTLINE_WINDOW))
+    {
+        if (!mDocument.IsOpen())
+        {
+            ImGui::TextDisabled("Nothing open");
+        }
+        else
+        {
+            for (int root : mDocument.GetAeroplane().GetRoots())
+                DrawOutlineNode(root);
+        }
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
+void EditorApp::DrawOutlineNode(int element)
+{
+    const XmlText::Element& e = mDocument.GetAeroplane().GetElement(element);
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
+        ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (e.mChildren.empty())
+        flags |= ImGuiTreeNodeFlags_Leaf;
+    if (element == mSelected)
+        flags |= ImGuiTreeNodeFlags_Selected;
+    if (e.mDepth < 2)
+        flags |= ImGuiTreeNodeFlags_DefaultOpen;
+
+    // The ID is the element's position among its siblings, so the tree stays open across edits
+    ImGui::PushID(element);
+    bool open = ImGui::TreeNodeEx("##node", flags, "%s", GetLabel(element).c_str());
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+        mSelected = element;
+    if (ImGui::BeginPopupContextItem())
+    {
+        mSelected = element;
+        DrawElementMenu(element);
+        ImGui::EndPopup();
+    }
+    if (open)
+    {
+        // Copy the children, as the menu may change the document
+        std::vector<int> children = e.mChildren;
+        for (int child : children)
+        {
+            if (child < mDocument.GetAeroplane().GetNumElements())
+                DrawOutlineNode(child);
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+}
+
+//======================================================================================================================
+void EditorApp::DrawElementMenu(int element)
+{
+    XmlText& xml = mDocument.GetAeroplane();
+    std::string elementName = xml.GetElement(element).mName;
+
+    std::vector<std::string> childTypes = GetChildTypes(elementName);
+    if (ImGui::BeginMenu("Add", !childTypes.empty()))
+    {
+        for (const std::string& type : childTypes)
+        {
+            if (ImGui::MenuItem(type.c_str()))
+            {
+                XmlText::AttributeValues attributes;
+                const ElementHelp* help = mHelp.GetElement(type);
+                if (help && help->GetSetting("name"))
+                    attributes.push_back(std::make_pair(std::string("name"), MakeUniqueName(type, type)));
+                mDocument.BeginEdit();
+                int added = xml.AddElement(element, type, attributes);
+                mDocument.EndEdit();
+                if (added >= 0)
+                    mSelected = added;
+            }
+        }
+        ImGui::EndMenu();
+    }
+    if (ImGui::MenuItem("Duplicate", nullptr, false, xml.GetElement(element).mParent >= 0))
+    {
+        mDocument.BeginEdit();
+        int copy = xml.DuplicateElement(element);
+        if (copy >= 0)
+        {
+            const std::string* name = xml.GetElement(copy).GetAttribute("name");
+            if (name && !name->empty())
+                xml.SetAttribute(copy, "name", MakeUniqueName(elementName, *name));
+            mSelected = copy;
+        }
+        mDocument.EndEdit();
+    }
+    if (ImGui::MenuItem("Delete", nullptr, false, xml.GetElement(element).mParent >= 0))
+    {
+        mDocument.BeginEdit();
+        xml.RemoveElement(element);
+        mDocument.EndEdit();
+        mSelected = -1;
+    }
+}
+
+//======================================================================================================================
+std::vector<std::string> EditorApp::GetChildTypes(const std::string& parentName) const
+{
+    // The reference's sections are named like "Physics / Aerodynamics / Wing", which says where each kind goes
+    std::vector<std::string> types;
+    static const char* elements[] = {"Wing", "Fuselage", "PropellerEngine", "JetEngine", "Wheel", "Shape",
+        "CrashShape", "Gyro", "Accelerometer", "Model", "ControlSurface", "AirFlow"};
+    for (const char* type : elements)
+    {
+        const ElementHelp* help = mHelp.GetElement(type);
+        if (!help)
+            continue;
+        std::string path = help->mPath;
+        size_t last = path.rfind('/');
+        if (last == std::string::npos)
+            continue;
+        std::string parentPath = path.substr(0, last);
+        size_t previous = parentPath.rfind('/');
+        std::string parent = parentPath.substr(previous == std::string::npos ? 0 : previous + 1);
+        while (!parent.empty() && parent.front() == ' ')
+            parent.erase(parent.begin());
+        while (!parent.empty() && parent.back() == ' ')
+            parent.pop_back();
+        if (parent == parentName)
+            types.push_back(type);
+    }
+    return types;
+}
+
+//======================================================================================================================
+std::string EditorApp::MakeUniqueName(const std::string& elementName, const std::string& base) const
+{
+    std::set<std::string> names;
+    const XmlText& xml = mDocument.GetAeroplane();
+    for (const XmlText::Element& e : xml.GetElements())
+    {
+        const std::string* name = e.GetAttribute("name");
+        if (e.mName == elementName && name)
+            names.insert(*name);
+    }
+    if (!names.count(base))
+        return base;
+    // Strip any number already on the end
+    std::string stem = base;
+    while (!stem.empty() && isdigit((unsigned char) stem.back()))
+        stem.pop_back();
+    for (int i = 2 ; ; ++i)
+    {
+        std::string candidate = stem + std::to_string(i);
+        if (!names.count(candidate))
+            return candidate;
+    }
+}
+
+//======================================================================================================================
+void EditorApp::DrawDetails()
+{
+    if (!ImGui::Begin(DETAILS_WINDOW) || !mDocument.IsOpen())
+    {
+        if (!mDocument.IsOpen())
+            ImGui::TextDisabled("Nothing open");
+        ImGui::End();
+        return;
+    }
+    if (mSelected < 0)
+    {
+        ImGui::TextDisabled("Select something in the outline");
+        ImGui::End();
+        return;
+    }
+
+    XmlText& xml = mDocument.GetAeroplane();
+    const XmlText::Element element = xml.GetElement(mSelected);
+    const ElementHelp* elementHelp = mHelp.GetElement(element.mName);
+
+    ImGui::TextUnformatted(GetLabel(mSelected).c_str());
+    if (elementHelp)
+        ImGui::TextDisabled("%s", elementHelp->mPath.c_str());
+    ImGui::Spacing();
+
+    const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+        ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
+    if (ImGui::BeginTable("settings", 4, tableFlags))
+    {
+        ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+        ImGui::TableSetupColumn("Units", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+        ImGui::TableHeadersRow();
+
+        std::string toRemove;
+        for (size_t i = 0 ; i != element.mAttributes.size() ; ++i)
+        {
+            const XmlText::Attribute& attribute = element.mAttributes[i];
+            const SettingHelp* help = elementHelp ? elementHelp->GetSetting(attribute.mName) : nullptr;
+            ImGui::PushID((int) i);
+            ImGui::TableNextRow();
+
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            if (elementHelp && !help)
+                ImGui::TextColored(UNKNOWN_COLOUR, "%s", attribute.mName.c_str());
+            else if (help && help->mNotUsed)
+                ImGui::TextColored(NOT_USED_COLOUR, "%s", attribute.mName.c_str());
+            else
+                ImGui::TextUnformatted(attribute.mName.c_str());
+            if (ImGui::IsItemHovered())
+            {
+                mHelpSetting = help;
+                mHelpAttribute = attribute.mName;
+            }
+            if (elementHelp && !help)
+                ImGui::SetItemTooltip("This isn't in the reference, so PicaSim probably doesn't read it");
+            else
+                HelpTooltip(help);
+
+            ImGui::TableNextColumn();
+            char buffer[1024];
+            strncpy(buffer, attribute.mValue.c_str(), sizeof(buffer) - 1);
+            buffer[sizeof(buffer) - 1] = 0;
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputText("##value", buffer, sizeof(buffer));
+            if (ImGui::IsItemHovered() || ImGui::IsItemActive())
+            {
+                mHelpSetting = help;
+                mHelpAttribute = attribute.mName;
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit())
+            {
+                mDocument.BeginEdit();
+                xml.SetAttribute(mSelected, attribute.mName, buffer);
+                mDocument.EndEdit();
+            }
+
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            if (help)
+                ImGui::TextDisabled("%s", help->mUnits.c_str());
+
+            ImGui::TableNextColumn();
+            if (ImGui::SmallButton("x"))
+                toRemove = attribute.mName;
+            ImGui::SetItemTooltip("Remove this setting, so the default is used");
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+
+        if (!toRemove.empty())
+        {
+            mDocument.BeginEdit();
+            xml.RemoveAttribute(mSelected, toRemove);
+            mDocument.EndEdit();
+        }
+    }
+
+    // Settings that could be added
+    if (elementHelp)
+    {
+        ImGui::Spacing();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##add", "Add a setting...", ImGuiComboFlags_HeightLarge))
+        {
+            std::string group = "-";
+            for (const SettingHelp& setting : elementHelp->mSettings)
+            {
+                if (element.FindAttribute(setting.mAttribute) >= 0 || setting.mNotUsed)
+                    continue;
+                if (setting.mGroup != group)
+                {
+                    group = setting.mGroup;
+                    if (!group.empty())
+                        ImGui::SeparatorText(group.c_str());
+                }
+                if (ImGui::Selectable(setting.mAttribute.c_str()))
+                {
+                    mDocument.BeginEdit();
+                    xml.SetAttribute(mSelected, setting.mAttribute, setting.mDefault);
+                    mDocument.EndEdit();
+                }
+                if (ImGui::IsItemHovered())
+                {
+                    mHelpSetting = &setting;
+                    mHelpAttribute = setting.mAttribute;
+                }
+                HelpTooltip(&setting);
+            }
+            ImGui::EndCombo();
+        }
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
+void EditorApp::DrawHelp()
+{
+    if (ImGui::Begin(HELP_WINDOW))
+    {
+        const ElementHelp* elementHelp = nullptr;
+        if (mDocument.IsOpen() && mSelected >= 0)
+            elementHelp = mHelp.GetElement(mDocument.GetAeroplane().GetElement(mSelected).mName);
+
+        ImGui::PushTextWrapPos(0.0f);
+        if (mHelpSetting)
+        {
+            ImGui::Text("%s", mHelpSetting->mAttribute.c_str());
+            if (!mHelpSetting->mDefault.empty() || !mHelpSetting->mUnits.empty())
+                ImGui::TextDisabled("Default %s %s", mHelpSetting->mDefault.empty() ? "none" :
+                    mHelpSetting->mDefault.c_str(), mHelpSetting->mUnits.c_str());
+            ImGui::TextUnformatted(mHelpSetting->mDescription.c_str());
+        }
+        else if (!mHelpAttribute.empty() && elementHelp && !elementHelp->GetSetting(mHelpAttribute))
+        {
+            ImGui::TextUnformatted("Point at a setting to see what it does.");
+        }
+        else if (elementHelp)
+        {
+            ImGui::Text("%s", elementHelp->mName.c_str());
+            ImGui::TextUnformatted(elementHelp->mIntro.c_str());
+        }
+        else if (!mHelp.IsLoaded())
+        {
+            ImGui::TextDisabled("The reference (docs/AeroplaneXML.md) wasn't found.");
+        }
+        else
+        {
+            ImGui::TextDisabled("Select something in the outline, and point at a setting to see what it does.");
+        }
+        ImGui::PopTextWrapPos();
+        mHelpAttribute.clear();
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
+void EditorApp::DrawView()
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4, 4));
+    bool visible = ImGui::Begin(VIEW_WINDOW);
+    ImGui::PopStyleVar();
+    if (visible)
+    {
+        if (!mBuildProblem.empty())
+            ImGui::TextColored(UNKNOWN_COLOUR, "%s", mBuildProblem.c_str());
+        if (mAeroplane && mAeroplane->GetPhysics())
+        {
+            float size = mAeroplane->GetPhysics()->getAABBRadius() * 2.0f;
+            float airflowSpeed = std::max(mAeroplane->GetAeroplaneSettings().mLaunchSpeed, 8.0f);
+            if (mView.Draw(mAeroplane->GetTransform().GetTrans(), size, airflowSpeed))
+                mBuiltChangeCount = mDocument.GetChangeCount() - 1;
+        }
+        else
+        {
+            ImGui::TextDisabled("Nothing open");
+        }
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
+void EditorApp::RefreshAeroplaneList()
+{
+    mAeroplanes.clear();
+    struct Folder
+    {
+        std::string mPath;
+        bool mUser;
+    };
+    Folder folders[] = {{"SystemSettings/Aeroplane/", false}, {Platform::GetUserSettingsPath() + "Aeroplane/", true}};
+    for (const Folder& folder : folders)
+    {
+        for (const std::string& file : FileSystem::ListDirectory(folder.mPath))
+        {
+            if (!EndsWith(Lower(file), ".xml"))
+                continue;
+            AeroplaneEntry entry;
+            entry.mPath = folder.mPath + file;
+            entry.mUser = folder.mUser;
+            entry.mTitle = file.substr(0, file.size() - 4);
+
+            FILE* f = fopen(entry.mPath.c_str(), "rb");
+            if (f)
+            {
+                std::string text;
+                char chunk[4096];
+                size_t n;
+                while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0)
+                    text.append(chunk, n);
+                fclose(f);
+                XmlText xml;
+                std::string error;
+                if (xml.Parse(text, error))
+                {
+                    int root = xml.FindChild(-1, "AeroplaneSettings");
+                    if (root >= 0)
+                    {
+                        const std::string* title = xml.GetElement(root).GetAttribute("mTitle");
+                        const std::string* name = xml.GetElement(root).GetAttribute("mName");
+                        if (title && !title->empty())
+                            entry.mTitle = *title;
+                        if (name)
+                            entry.mName = *name;
+                    }
+                }
+            }
+            mAeroplanes.push_back(entry);
+        }
+    }
+    std::sort(mAeroplanes.begin(), mAeroplanes.end(), [](const AeroplaneEntry& a, const AeroplaneEntry& b)
+    {
+        if (a.mUser != b.mUser)
+            return b.mUser;
+        return Lower(a.mTitle) < Lower(b.mTitle);
+    });
+}
+
+//======================================================================================================================
+void EditorApp::DrawOpenWindow()
+{
+    if (!mShowOpenWindow)
+        return;
+    if (mAeroplanes.empty())
+        RefreshAeroplaneList();
+
+    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 36, ImGui::GetFontSize() * 30), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+    if (ImGui::Begin("Open an Aeroplane", &mShowOpenWindow, ImGuiWindowFlags_NoDocking))
+    {
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 6);
+        if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+        ImGui::InputTextWithHint("##filter", "Search", mFilter, sizeof(mFilter));
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh"))
+            RefreshAeroplaneList();
+
+        std::string filter = Lower(mFilter);
+        if (ImGui::BeginTable("aeroplanes", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
+            ImGuiTableFlags_SizingStretchProp, ImVec2(0, -ImGui::GetFrameHeightWithSpacing())))
+        {
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("Aeroplane", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+            ImGui::TableSetupColumn("Where", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableHeadersRow();
+            for (size_t i = 0 ; i != mAeroplanes.size() ; ++i)
+            {
+                const AeroplaneEntry& entry = mAeroplanes[i];
+                if (!filter.empty() && Lower(entry.mTitle).find(filter) == std::string::npos &&
+                    Lower(entry.mPath).find(filter) == std::string::npos)
+                    continue;
+                ImGui::PushID((int) i);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                if (ImGui::Selectable(entry.mTitle.c_str(), false,
+                    ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick) &&
+                    ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                {
+                    RequestAction(PENDING_OPEN, entry.mPath);
+                }
+                ImGui::SetItemTooltip("%s\n%s", entry.mPath.c_str(), entry.mName.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled("%s", entry.mUser ? "User" : "Supplied");
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        ImGui::TextDisabled("Double-click an aeroplane to open it");
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
+void EditorApp::RequestAction(PendingAction action, const std::string& path)
+{
+    if (action == PENDING_OPEN && path.empty())
+    {
+        mShowOpenWindow = true;
+        RefreshAeroplaneList();
+        return;
+    }
+    if (mDocument.IsOpen() && mDocument.IsModified())
+    {
+        mPendingAction = action;
+        mPendingPath = path;
+        mOpenUnsavedPopup = true;
+        return;
+    }
+    DoAction(action, path);
+}
+
+//======================================================================================================================
+void EditorApp::DoAction(PendingAction action, const std::string& path)
+{
+    switch (action)
+    {
+    case PENDING_OPEN:
+        OpenFile(path);
+        break;
+    case PENDING_CLOSE:
+        mDocument.Close();
+        mSelected = -1;
+        break;
+    case PENDING_QUIT:
+        mQuit = true;
+        break;
+    default:
+        break;
+    }
+}
+
+//======================================================================================================================
+void EditorApp::OpenFile(const std::string& path)
+{
+    std::string error;
+    if (mDocument.Open(path, error))
+    {
+        mSelected = -1;
+        mShowOpenWindow = false;
+    }
+    else
+    {
+        ShowMessage(error);
+    }
+}
+
+//======================================================================================================================
+bool EditorApp::SaveOrAskForName()
+{
+    if (mDocument.IsSystemAeroplane() && !mAllowSavingSuppliedAeroplanes)
+    {
+        strncpy(mNewName, mDocument.GetTitle().c_str(), sizeof(mNewName) - 1);
+        mNewName[sizeof(mNewName) - 1] = 0;
+        mOpenSaveAsPopup = true;
+        return false;
+    }
+    std::string error;
+    if (!mDocument.Save(error))
+    {
+        ShowMessage(error);
+        return false;
+    }
+    return true;
+}
+
+//======================================================================================================================
+void EditorApp::DrawSaveAsPopup()
+{
+    const char* title = "Save as User Aeroplane";
+    if (mOpenSaveAsPopup)
+    {
+        ImGui::OpenPopup(title);
+        mOpenSaveAsPopup = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
+    if (mDocument.IsSystemAeroplane())
+        ImGui::TextUnformatted("This aeroplane is supplied with PicaSim, so your changes will be saved as a new "
+            "user aeroplane. It will use the same model and aerofoils.");
+    else
+        ImGui::TextUnformatted("This saves a copy as a new user aeroplane, and carries on editing the copy.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (ImGui::IsWindowAppearing())
+        ImGui::SetKeyboardFocusHere();
+    bool enter = ImGui::InputText("Name", mNewName, sizeof(mNewName), ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::Spacing();
+    if (ImGui::Button("Save") || enter)
+    {
+        std::string error;
+        if (mDocument.SaveAsUserAeroplane(mNewName, error))
+        {
+            mAeroplanes.clear();
+            ImGui::CloseCurrentPopup();
+            if (mAfterSaveAction != PENDING_NONE)
+            {
+                DoAction(mAfterSaveAction, mAfterSavePath);
+                mAfterSaveAction = PENDING_NONE;
+            }
+        }
+        else
+        {
+            ShowMessage(error);
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel"))
+    {
+        mAfterSaveAction = PENDING_NONE;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+//======================================================================================================================
+void EditorApp::DrawUnsavedPopup()
+{
+    const char* title = "Unsaved Changes";
+    if (mOpenUnsavedPopup)
+    {
+        ImGui::OpenPopup(title);
+        mOpenUnsavedPopup = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+
+    ImGui::Text("Save the changes to %s?", mDocument.GetTitle().c_str());
+    ImGui::Spacing();
+    if (ImGui::Button("Save"))
+    {
+        ImGui::CloseCurrentPopup();
+        if (SaveOrAskForName())
+        {
+            DoAction(mPendingAction, mPendingPath);
+        }
+        else
+        {
+            // Carry on once it's been saved as a user aeroplane
+            mAfterSaveAction = mPendingAction;
+            mAfterSavePath = mPendingPath;
+        }
+        mPendingAction = PENDING_NONE;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Don't Save"))
+    {
+        ImGui::CloseCurrentPopup();
+        DoAction(mPendingAction, mPendingPath);
+        mPendingAction = PENDING_NONE;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel"))
+    {
+        ImGui::CloseCurrentPopup();
+        mPendingAction = PENDING_NONE;
+    }
+    ImGui::EndPopup();
+}
+
+//======================================================================================================================
+void EditorApp::ShowMessage(const std::string& message)
+{
+    mMessage = message;
+    mOpenMessagePopup = true;
+}
+
+//======================================================================================================================
+void EditorApp::DrawMessagePopup()
+{
+    const char* title = "AeroEditor";
+    if (mOpenMessagePopup)
+    {
+        ImGui::OpenPopup(title);
+        mOpenMessagePopup = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
+    ImGui::TextUnformatted(mMessage.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (ImGui::Button("OK"))
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+//======================================================================================================================
+void EditorApp::UpdateWindowTitle()
+{
+    std::string title = "AeroEditor";
+    if (mDocument.IsOpen())
+        title = mDocument.GetTitle() + (mDocument.IsModified() ? " *" : "") + " - AeroEditor";
+    if (title != mLastTitle)
+    {
+        Window::GetInstance().SetTitle(title.c_str());
+        mLastTitle = title;
+    }
+}

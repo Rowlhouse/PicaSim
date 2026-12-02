@@ -1,11 +1,14 @@
-// AeroEditor will be a standalone editor for PicaSim aeroplanes. For now it only checks that PicaSim's aeroplane
-// code can run without the game: it loads each aeroplane given on the command line (as aeroplane settings files),
-// and flies it from level flight, printing where it goes.
+// AeroEditor is a standalone editor for PicaSim aeroplanes. Run it from the data directory, like PicaSim.
 //
-// Run it from the data directory, like PicaSim:
-//   AeroEditor SystemSettings/Aeroplane/ASW15.xml [more files...]
+// It also has some checks that run without showing anything:
+//   AeroEditor --fly <aeroplane settings file> [more files...]
+//     Flies each aeroplane from level flight with PicaSim's own aeroplane code, printing where it goes.
+//   AeroEditor --test
+//     Checks that editing files keeps them readable and unchanged apart from the edits.
 
+#include "EditorApp.h"
 #include "EditorHost.h"
+#include "Tests.h"
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
 #include "ShaderManager.h"
@@ -16,6 +19,7 @@
 #include "../Framework/Graphics.h"
 
 #include <SDL.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -81,13 +85,45 @@ bool FlyAeroplane(EditorHost& host, EditorController& controller, const std::str
 //======================================================================================================================
 int main(int argc, char* argv[])
 {
+    std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "--test")
+        return RunXmlTests();
+
+    const bool fly = mode == "--fly";
     std::vector<std::string> settingsFiles;
-    for (int i = 1 ; i < argc ; ++i)
-        settingsFiles.push_back(argv[i]);
-    if (settingsFiles.empty())
+    std::string fileToOpen;
+    std::string selectName;
+    std::string screenshotFile;
+    bool usageError = false;
+    if (fly)
     {
-        printf("Usage: AeroEditor <aeroplane settings file> [more files...]\n"
-               "Run it from the data directory.\n");
+        for (int i = 2 ; i < argc ; ++i)
+            settingsFiles.push_back(argv[i]);
+        usageError = settingsFiles.empty();
+    }
+    else
+    {
+        for (int i = 1 ; i < argc ; ++i)
+        {
+            std::string arg = argv[i];
+            if (arg == "--select" && i + 1 < argc)
+                selectName = argv[++i];
+            else if (arg == "--screenshot" && i + 1 < argc)
+                screenshotFile = argv[++i];
+            else if (arg[0] != '-' && fileToOpen.empty())
+                fileToOpen = arg;
+            else
+                usageError = true;
+        }
+    }
+    if (usageError)
+    {
+        printf("Usage:\n"
+               "  AeroEditor [aeroplane settings file or Aeroplane.xml]\n"
+               "             [--select <name>] [--screenshot <file.png>]\n"
+               "  AeroEditor --fly <aeroplane settings file> [more files...]\n"
+               "  AeroEditor --test\n"
+               "Run it from the data directory. --screenshot saves a picture of the window and quits.\n");
         return 1;
     }
 
@@ -99,16 +135,31 @@ int main(int argc, char* argv[])
     // Keep PicaSim's own log intact
     SetTraceFileName("AeroEditorTrace.txt");
 
-    // The aeroplane code needs an OpenGL context, even though nothing is shown yet
+    // The aeroplane code needs an OpenGL context, even when nothing is shown
     Window window;
     gWindow = &window;
-    if (!window.Init(640, 360, "AeroEditor", false, 0))
+    if (!window.Init(fly ? 640 : 1600, fly ? 360 : 950, "AeroEditor", false, 0))
     {
         printf("Failed to create the window\n");
         gWindow = nullptr;
         return 1;
     }
-    SDL_HideWindow(window.GetSDLWindow());
+    if (fly)
+    {
+        SDL_HideWindow(window.GetSDLWindow());
+    }
+    else
+    {
+        // Fit the window to the screen
+        SDL_Rect bounds;
+        if (SDL_GetDisplayUsableBounds(0, &bounds) == 0)
+        {
+            int width = std::min(1600, bounds.w * 9 / 10);
+            int height = std::min(950, bounds.h * 9 / 10);
+            window.Resize(width, height);
+            SDL_SetWindowPosition(window.GetSDLWindow(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        }
+    }
 
     Input input;
     gInput = &input;
@@ -131,7 +182,24 @@ int main(int argc, char* argv[])
         options.mInsideAeroplaneVolume = 0.0f;
         options.mVariometerVolume = 0.0f;
 
-        if (host.Init())
+        if (!fly)
+        {
+            if (host.Init())
+            {
+                {
+                    EditorApp app(host);
+                    app.SetTestOptions(selectName, screenshotFile);
+                    result = app.Run(fileToOpen);
+                }
+                host.Terminate();
+            }
+            else
+            {
+                printf("Failed to start the environment\n");
+                result = 1;
+            }
+        }
+        else if (host.Init())
         {
             EditorController controller;
             for (const std::string& file : settingsFiles)

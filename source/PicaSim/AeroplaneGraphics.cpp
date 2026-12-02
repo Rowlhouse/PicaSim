@@ -483,6 +483,15 @@ void AeroplaneGraphics::Terminate()
     RenderManager::GetInstance().UnregisterRenderObject(this, RENDER_LEVEL_OBJECTS);
     RenderManager::GetInstance().UnregisterShadowCasterObject(this);
     EntityManager::GetInstance().UnregisterEntity(this, ENTITY_LEVEL_LOOP_POST_PHYSICS);
+    // Stop the smoke, which then fades away, rather than leaving the emitters behind
+    for (int i = 0 ; i != AeroplaneSettings::MAX_NUM_SMOKES_PER_PLANE ; ++i)
+    {
+        if (mSmokeEmitterIDs[i] >= 0)
+        {
+            SimHost::Get().GetParticleEngine().DeregisterEmitter(mSmokeEmitterIDs[i]);
+            mSmokeEmitterIDs[i] = -1;
+        }
+    }
     mBoxes.clear();
     mPropDisks.clear();
     mRenderModel.Terminate();

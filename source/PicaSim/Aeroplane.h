@@ -27,9 +27,12 @@ public:
     ~Aeroplane();
 
     /// If basicLaunchPos is zero then the aeroplane will not be moved
-    void Init(const AeroplaneSettings& as, 
-                        const Vector3* basicLaunchPos, 
-                        class LoadingScreenHelper* loadingScreen);
+    /// If aeroplaneXml is given, it's used as the contents of the aeroplane's Aeroplane.xml, rather than reading
+    /// the file. That lets an editor show changes before they're saved.
+    void Init(const AeroplaneSettings& as,
+                        const Vector3* basicLaunchPos,
+                        class LoadingScreenHelper* loadingScreen,
+                        const std::string* aeroplaneXml = nullptr);
     void Terminate();
 
     void EntityUpdate(float deltaTime, int entityLevel) OVERRIDE;

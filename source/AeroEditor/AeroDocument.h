@@ -1,0 +1,91 @@
+#ifndef AERODOCUMENT_H
+#define AERODOCUMENT_H
+
+#include "XmlText.h"
+
+#include <string>
+#include <vector>
+
+//======================================================================================================================
+/// An aeroplane being edited: its Aeroplane.xml and, usually, the aeroplane settings file that points to it. Both
+/// are kept as text, so saving keeps their layout.
+///
+/// Make changes between BeginEdit and EndEdit, so that they can be undone.
+class AeroDocument
+{
+public:
+    AeroDocument();
+
+    /// Opens an aeroplane settings file, or an Aeroplane.xml on its own. Paths are relative to the data
+    /// directory, or absolute.
+    bool Open(const std::string& path, std::string& error);
+    void Close();
+
+    bool IsOpen() const {return !mAeroplanePath.empty();}
+    bool HasSettings() const {return !mSettingsPath.empty();}
+
+    /// Writes both files back to where they came from
+    bool Save(std::string& error);
+
+    /// Saves a copy as a new user aeroplane, in UserData/Aeroplanes/<name> with its settings in
+    /// UserSettings/Aeroplane/<name>.xml, and carries on editing the copy. The copy uses the same model, textures
+    /// and aerofoils as the original.
+    bool SaveAsUserAeroplane(const std::string& name, std::string& error);
+
+    bool IsModified() const;
+
+    /// True if this is one of the aeroplanes supplied with PicaSim, rather than a user's own
+    bool IsSystemAeroplane() const;
+
+    const std::string& GetAeroplanePath() const {return mAeroplanePath;}
+    const std::string& GetSettingsPath() const {return mSettingsPath;}
+
+    /// What the settings file's mName gives, such as SystemData/Aeroplanes/ASW15
+    std::string GetAeroplaneName() const;
+    /// The title from the settings file, or the folder name
+    std::string GetTitle() const;
+
+    XmlText& GetAeroplane() {return mAeroplane;}
+    const XmlText& GetAeroplane() const {return mAeroplane;}
+    XmlText& GetSettings() {return mSettings;}
+    const XmlText& GetSettings() const {return mSettings;}
+
+    void BeginEdit();
+    void EndEdit();
+
+    bool CanUndo() const {return !mUndo.empty();}
+    bool CanRedo() const {return !mRedo.empty();}
+    void Undo();
+    void Redo();
+
+    /// Goes up whenever the contents change, so that views know to update
+    unsigned GetChangeCount() const {return mChangeCount;}
+
+    /// The path the game would use for a file in the data directory, or in the user directory for UserData and
+    /// UserSettings
+    static std::string ResolvePath(const std::string& path);
+
+private:
+    struct Snapshot
+    {
+        std::string mAeroplane;
+        std::string mSettings;
+    };
+
+    Snapshot TakeSnapshot() const;
+    void RestoreSnapshot(const Snapshot& snapshot);
+
+    std::string mAeroplanePath;
+    std::string mSettingsPath;
+    XmlText     mAeroplane;
+    XmlText     mSettings;
+    std::string mSavedAeroplane;
+    std::string mSavedSettings;
+
+    std::vector<Snapshot> mUndo;
+    std::vector<Snapshot> mRedo;
+    std::vector<Snapshot> mEditStack;
+    unsigned mChangeCount;
+};
+
+#endif
