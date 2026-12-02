@@ -16,6 +16,7 @@
 #include "imgui_impl_sdl2.h"
 #include "ImGuizmo.h"
 #include "implot.h"
+#include "Theme.h"
 
 #include "tinyxml.h"
 #include "stb_image_write.h"
@@ -36,8 +37,8 @@ const char* CONTROLS_WINDOW = "Controls";
 const char* ANALYSIS_WINDOW = "Analysis";
 const char* PROBLEMS_WINDOW = "Problems";
 
-const ImVec4 UNKNOWN_COLOUR(1.0f, 0.65f, 0.3f, 1.0f);
-const ImVec4 NOT_USED_COLOUR(0.6f, 0.6f, 0.6f, 1.0f);
+#define UNKNOWN_COLOUR (GetThemeColours().mWarning)
+#define NOT_USED_COLOUR (GetThemeColours().mNotUsed)
 
 //======================================================================================================================
 bool EndsWith(const std::string& s, const std::string& suffix)
@@ -325,17 +326,26 @@ void EditorApp::InitImGui()
     handler.UserData = this;
     ImGui::AddSettingsHandler(&handler);
 
-    ImGui::StyleColorsDark();
-    ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 2.0f;
-    style.FrameRounding = 2.0f;
+    // Read the settings now rather than on the first frame, so the theme is right from the start
+    ImGui::LoadIniSettingsFromDisk(io.IniFilename);
+    for (int i = 0 ; i != NUM_THEMES && !mTestTheme.empty() ; ++i)
+    {
+        // The first word of the name, ignoring case, such as "dark" or "imgui"
+        std::string name = GetThemeName((EditorTheme) i);
+        name = name.substr(0, name.find(' '));
+        bool same = name.size() == mTestTheme.size();
+        for (size_t c = 0 ; same && c != name.size() ; ++c)
+            same = tolower((unsigned char) name[c]) == tolower((unsigned char) mTestTheme[c]);
+        if (same)
+            mTheme = (EditorTheme) i;
+    }
 
     float dpi = 96.0f;
     SDL_GetDisplayDPI(0, &dpi, nullptr, nullptr);
-    float scale = std::min(std::max(dpi / 96.0f, 1.0f), 3.0f);
-    if (!io.Fonts->AddFontFromFileTTF("Fonts/FontRegular.ttf", 16.0f * scale))
+    mUiScale = std::min(std::max(dpi / 96.0f, 1.0f), 3.0f);
+    if (!io.Fonts->AddFontFromFileTTF("Fonts/FontRegular.ttf", 16.0f * mUiScale))
         io.Fonts->AddFontDefault();
-    style.ScaleAllSizes(scale);
+    ApplyTheme(mTheme, mUiScale);
 }
 
 //======================================================================================================================
@@ -351,6 +361,8 @@ void EditorApp::SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* ent
     int value;
     if (sscanf(line, "AllowSavingSuppliedAeroplanes=%d", &value) == 1)
         app->mAllowSavingSuppliedAeroplanes = value != 0;
+    else if (sscanf(line, "Theme=%d", &value) == 1)
+        app->mTheme = (EditorTheme) std::min(std::max(value, 0), (int) NUM_THEMES - 1);
     else if (!app->mView.ReadSetting(line) && !app->mAnalysis.ReadSetting(line))
         app->mKeys.ReadSetting(line);
 }
@@ -361,6 +373,7 @@ void EditorApp::SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, I
     EditorApp* app = (EditorApp*) handler->UserData;
     buffer->appendf("[%s][Options]\n", handler->TypeName);
     buffer->appendf("AllowSavingSuppliedAeroplanes=%d\n", app->mAllowSavingSuppliedAeroplanes ? 1 : 0);
+    buffer->appendf("Theme=%d\n", (int) app->mTheme);
     app->mView.WriteSettings(*buffer);
     app->mAnalysis.WriteSettings(*buffer);
     app->mKeys.WriteSettings(*buffer);
@@ -706,6 +719,19 @@ void EditorApp::DrawMenuBar()
         ImGui::MenuItem("Allow saving supplied aeroplanes", nullptr, &mAllowSavingSuppliedAeroplanes);
         ImGui::SetItemTooltip("Normally, saving a supplied aeroplane saves a copy as a user aeroplane instead.");
         ImGui::MenuItem("Keyboard and Mouse...", nullptr, &mShowKeyBindings);
+        if (ImGui::BeginMenu("Theme"))
+        {
+            for (int i = 0 ; i != NUM_THEMES ; ++i)
+            {
+                if (ImGui::MenuItem(GetThemeName((EditorTheme) i), nullptr, mTheme == i))
+                {
+                    mTheme = (EditorTheme) i;
+                    ApplyTheme(mTheme, mUiScale);
+                    ImGui::MarkIniSettingsDirty();
+                }
+            }
+            ImGui::EndMenu();
+        }
         ImGui::Separator();
         if (ImGui::MenuItem("Reset All to Defaults"))
         {
@@ -713,6 +739,8 @@ void EditorApp::DrawMenuBar()
             mView.ResetSettings();
             mKeys.ResetToDefaults();
             mAnalysis.ResetOptions();
+            mTheme = THEME_LIGHT;
+            ApplyTheme(mTheme, mUiScale);
         }
         ImGui::SetItemTooltip("Puts all the options, keys and mouse settings back as they were. The window layout is "
             "reset from the View menu.");

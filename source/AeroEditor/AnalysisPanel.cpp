@@ -1,6 +1,7 @@
 #include "AnalysisPanel.h"
 #include "EditorHost.h"
 #include "SummaryPanel.h"
+#include "Theme.h"
 
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
@@ -27,12 +28,13 @@ void PlotCurve(const char* label, const WindTunnelResult& result, float WindTunn
     ImPlotSpec spec;
     if (reference)
     {
-        spec.LineColor = ImVec4(0.6f, 0.6f, 0.6f, 0.6f);
+        spec.LineColor = GetThemeColours().mPlotReference;
         spec.Flags = ImPlotItemFlags_NoLegend;
     }
     else
     {
         spec.LineWeight = 2.0f;
+        spec.LineColor = GetThemeColours().mPlotLine;
     }
     ImPlot::PlotLine(reference ? "##centred" : label, xs.data(), ys.data(), (int) xs.size(), spec);
 }
@@ -49,12 +51,13 @@ void PlotLD(const WindTunnelResult& result, bool reference)
     ImPlotSpec spec;
     if (reference)
     {
-        spec.LineColor = ImVec4(0.6f, 0.6f, 0.6f, 0.6f);
+        spec.LineColor = GetThemeColours().mPlotReference;
         spec.Flags = ImPlotItemFlags_NoLegend;
     }
     else
     {
         spec.LineWeight = 2.0f;
+        spec.LineColor = GetThemeColours().mPlotLine;
     }
     ImPlot::PlotLine(reference ? "##centred" : "L/D", xs.data(), ys.data(), (int) xs.size(), spec);
 }
@@ -286,7 +289,7 @@ void AnalysisPanel::DrawResults(const Aeroplane& aeroplane)
         return;
     if (!mResult.mProblem.empty())
     {
-        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", mResult.mProblem.c_str());
+        ImGui::TextColored(GetThemeColours().mWarning, "%s", mResult.mProblem.c_str());
         return;
     }
 
@@ -378,19 +381,19 @@ void AnalysisPanel::DrawResults(const Aeroplane& aeroplane)
                     double zero = 0.0;
                     ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotSpec(ImPlotProp_Flags,
                         (ImPlotItemFlags) ImPlotInfLinesFlags_Horizontal, ImPlotProp_LineColor,
-                        ImVec4(1.0f, 1.0f, 1.0f, 0.3f)));
+                        GetThemeColours().mPlotZero));
                 }
                 if (reference && mReference.mHasTrim)
                 {
                     double trim = mReference.mTrimAlpha;
                     ImPlot::PlotInfLines("##centredtrim", &trim, 1, ImPlotSpec(ImPlotProp_LineColor,
-                        ImVec4(0.6f, 0.6f, 0.6f, 0.4f)));
+                        GetThemeColours().mPlotReference));
                 }
                 if (mResult.mHasTrim)
                 {
                     double trim = mResult.mTrimAlpha;
                     ImPlot::PlotInfLines("##trim", &trim, 1, ImPlotSpec(ImPlotProp_LineColor,
-                        ImVec4(1.0f, 0.8f, 0.2f, 0.5f)));
+                        GetThemeColours().mTrim));
                 }
                 ImPlot::EndPlot();
             }
@@ -405,13 +408,13 @@ void AnalysisPanel::DrawResults(const Aeroplane& aeroplane)
             {
                 double trim = mReference.mTrimAlpha;
                 ImPlot::PlotInfLines("##centredtrim", &trim, 1, ImPlotSpec(ImPlotProp_LineColor,
-                    ImVec4(0.6f, 0.6f, 0.6f, 0.4f)));
+                    GetThemeColours().mPlotReference));
             }
             if (mResult.mHasTrim)
             {
                 double trim = mResult.mTrimAlpha;
                 ImPlot::PlotInfLines("##trim", &trim, 1, ImPlotSpec(ImPlotProp_LineColor,
-                    ImVec4(1.0f, 0.8f, 0.2f, 0.5f)));
+                    GetThemeColours().mTrim));
             }
             ImPlot::EndPlot();
         }

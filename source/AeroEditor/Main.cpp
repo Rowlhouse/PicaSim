@@ -241,6 +241,7 @@ int main(int argc, char* argv[])
     std::string focusWindow;
     std::string screenshotFile;
     bool setView = false;
+    std::string theme;
     float viewYaw = 0.0f, viewPitch = 0.0f;
     std::vector<std::pair<int, float>> controls;
     bool usageError = false;
@@ -267,6 +268,10 @@ int main(int argc, char* argv[])
                 selectName = argv[++i];
             else if (arg == "--focus" && i + 1 < argc)
                 focusWindow = argv[++i];
+            else if (arg == "--theme" && i + 1 < argc)
+            {
+                theme = argv[++i];
+            }
             else if (arg == "--view" && i + 2 < argc)
             {
                 setView = true;
@@ -364,6 +369,7 @@ int main(int argc, char* argv[])
                     app.SetTestOptions(selectName, focusWindow, screenshotFile);
                     if (setView)
                         app.SetTestView(viewYaw, viewPitch);
+                    app.SetTestTheme(theme);
                     for (const auto& control : controls)
                         app.SetTestControl(control.first, control.second);
                     result = app.Run(fileToOpen);

@@ -9,6 +9,7 @@
 #include "SummaryPanel.h"
 #include "ControlsPanel.h"
 #include "AnalysisPanel.h"
+#include "Theme.h"
 #include "Validation.h"
 #include "Placement.h"
 
@@ -38,6 +39,8 @@ public:
     /// For checking the editor: selects the element with this name (or element type) once the file is open, and
     /// saves a picture of the window to screenshotFile after a few frames, then quits.
     /// Looks at the aeroplane from this direction, for screenshots
+    /// Uses this theme, rather than the saved one, for screenshots
+    void SetTestTheme(const std::string& name) {mTestTheme = name;}
     void SetTestView(float yaw, float pitch) {mTestSetView = true; mTestYaw = yaw; mTestPitch = pitch;}
     /// Sets a channel once the file is open, for screenshots
     void SetTestControl(int channel, float value) {mTestControls.push_back(std::make_pair(channel, value));}
@@ -145,6 +148,9 @@ private:
     bool mAllowSavingSuppliedAeroplanes;
     bool mLayoutDone;
     bool mResetLayout;
+    EditorTheme mTheme = THEME_LIGHT;
+    float mUiScale = 1.0f;     ///< For the screen's DPI
+    std::string mTestTheme;
     int  mFocusDetailsTab; ///< Frames until the details are brought to the front, after building the default layout
     bool mShowOutline;
     bool mShowDetails;
