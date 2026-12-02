@@ -100,7 +100,7 @@ public:
 EditorApp::EditorApp(EditorHost& host)
     : mHost(host), mView(host, mKeys), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
       mShowOpenWindow(false), mOpenSaveAsPopup(false),
-      mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false),
+      mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false), mFocusDetailsTab(0),
       mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowAnalysis(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
       mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
 {
@@ -351,7 +351,7 @@ void EditorApp::SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* ent
     int value;
     if (sscanf(line, "AllowSavingSuppliedAeroplanes=%d", &value) == 1)
         app->mAllowSavingSuppliedAeroplanes = value != 0;
-    else if (!app->mView.ReadSetting(line))
+    else if (!app->mView.ReadSetting(line) && !app->mAnalysis.ReadSetting(line))
         app->mKeys.ReadSetting(line);
 }
 
@@ -362,6 +362,7 @@ void EditorApp::SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, I
     buffer->appendf("[%s][Options]\n", handler->TypeName);
     buffer->appendf("AllowSavingSuppliedAeroplanes=%d\n", app->mAllowSavingSuppliedAeroplanes ? 1 : 0);
     app->mView.WriteSettings(*buffer);
+    app->mAnalysis.WriteSettings(*buffer);
     app->mKeys.WriteSettings(*buffer);
     buffer->append("\n");
 }
@@ -462,27 +463,100 @@ void EditorApp::SetTestOptions(const std::string& selectName, const std::string&
 //======================================================================================================================
 void EditorApp::SetUpDefaultLayout(unsigned dockspaceID, bool force)
 {
-    // Only when there's no saved layout, unless asked
+    // Only when there's no saved layout, unless asked. A saved layout may be from before some of the panels
+    // existed, so give those a place.
     ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceID);
     if (!force && node && node->IsSplitNode())
+    {
+        DockNewWindows();
         return;
+    }
 
+    // Three columns:
+    //   left:   the outline, with the problems below
+    //   centre: the 3D view, with the analysis below
+    //   right:  summary, controls and details as tabs (details in front), with the help below
     ImGui::DockBuilderRemoveNode(dockspaceID);
     ImGui::DockBuilderAddNode(dockspaceID, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dockspaceID, ImGui::GetMainViewport()->WorkSize);
-    ImGuiID left, rest, right, centre, bottom;
-    ImGui::DockBuilderSplitNode(dockspaceID, ImGuiDir_Left, 0.2f, &left, &rest);
-    ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, 0.38f, &right, &centre);
-    ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.3f, &bottom, &right);
-    ImGui::DockBuilderDockWindow(OUTLINE_WINDOW, left);
-    ImGui::DockBuilderDockWindow(VIEW_WINDOW, centre);
-    ImGui::DockBuilderDockWindow(ANALYSIS_WINDOW, centre);
-    ImGui::DockBuilderDockWindow(DETAILS_WINDOW, right);
-    ImGui::DockBuilderDockWindow(HELP_WINDOW, bottom);
-    ImGui::DockBuilderDockWindow(SUMMARY_WINDOW, bottom);
-    ImGui::DockBuilderDockWindow(CONTROLS_WINDOW, bottom);
-    ImGui::DockBuilderDockWindow(PROBLEMS_WINDOW, bottom);
+    ImGuiID left, rest, right, centre;
+    ImGui::DockBuilderSplitNode(dockspaceID, ImGuiDir_Left, 0.18f, &left, &rest);
+    ImGui::DockBuilderSplitNode(rest, ImGuiDir_Right, 0.25f, &right, &centre);
+    ImGuiID leftTop, leftBottom, centreTop, centreBottom, rightTop, rightBottom;
+    ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.28f, &leftBottom, &leftTop);
+    ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.42f, &centreBottom, &centreTop);
+    ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.46f, &rightBottom, &rightTop);
+    ImGui::DockBuilderDockWindow(OUTLINE_WINDOW, leftTop);
+    ImGui::DockBuilderDockWindow(PROBLEMS_WINDOW, leftBottom);
+    ImGui::DockBuilderDockWindow(VIEW_WINDOW, centreTop);
+    ImGui::DockBuilderDockWindow(ANALYSIS_WINDOW, centreBottom);
+    ImGui::DockBuilderDockWindow(SUMMARY_WINDOW, rightTop);
+    ImGui::DockBuilderDockWindow(CONTROLS_WINDOW, rightTop);
+    ImGui::DockBuilderDockWindow(DETAILS_WINDOW, rightTop);
+    ImGui::DockBuilderDockWindow(HELP_WINDOW, rightBottom);
+    // The tabs go in this order, rather than the order the panels are drawn in, with the details in front
+    const char* tabOrder[] = {SUMMARY_WINDOW, CONTROLS_WINDOW, DETAILS_WINDOW};
+    for (int i = 0 ; i != 3 ; ++i)
+    {
+        if (ImGuiWindow* window = ImGui::FindWindowByName(tabOrder[i]))
+            window->DockOrder = (short) i;
+        if (ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(tabOrder[i])))
+            settings->DockOrder = (short) i;
+    }
     ImGui::DockBuilderFinish(dockspaceID);
+    mFocusDetailsTab = 3;
+}
+
+//======================================================================================================================
+void EditorApp::DockNewWindows()
+{
+    // Each panel and the one it goes with in the default layout, in order of preference
+    struct Place
+    {
+        const char* mWindow;
+        const char* mBeside[3];
+    };
+    static const Place places[] = {
+        {OUTLINE_WINDOW,  {PROBLEMS_WINDOW, nullptr, nullptr}},
+        {PROBLEMS_WINDOW, {OUTLINE_WINDOW, HELP_WINDOW, nullptr}},
+        {VIEW_WINDOW,     {ANALYSIS_WINDOW, nullptr, nullptr}},
+        {ANALYSIS_WINDOW, {VIEW_WINDOW, nullptr, nullptr}},
+        {SUMMARY_WINDOW,  {DETAILS_WINDOW, CONTROLS_WINDOW, HELP_WINDOW}},
+        {CONTROLS_WINDOW, {DETAILS_WINDOW, SUMMARY_WINDOW, HELP_WINDOW}},
+        {DETAILS_WINDOW,  {SUMMARY_WINDOW, CONTROLS_WINDOW, HELP_WINDOW}},
+        {HELP_WINDOW,     {DETAILS_WINDOW, SUMMARY_WINDOW, CONTROLS_WINDOW}},
+    };
+    // The Problems window's title changes, but its identity comes from what follows ###
+    auto getSettings = [](const char* name) -> ImGuiWindowSettings*
+    {
+        std::string id = std::string("###") + name;
+        ImGuiWindowSettings* settings = ImGui::FindWindowSettingsByID(ImHashStr(id.c_str()));
+        return settings ? settings : ImGui::FindWindowSettingsByID(ImHashStr(name));
+    };
+    for (const Place& place : places)
+    {
+        if (getSettings(place.mWindow))
+            continue;
+        for (const char* beside : place.mBeside)
+        {
+            ImGuiWindowSettings* settings = beside ? getSettings(beside) : nullptr;
+            if (settings && settings->DockId != 0 && ImGui::DockBuilderGetNode(settings->DockId))
+            {
+                ImGui::DockBuilderDockWindow(place.mWindow, settings->DockId);
+                break;
+            }
+        }
+    }
+}
+
+//======================================================================================================================
+void EditorApp::SetDefaultWindowSize()
+{
+    // For a panel that ends up floating with no saved size, rather than ImGui's small default
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.2f,
+        viewport->WorkPos.y + viewport->WorkSize.y * 0.1f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x * 0.5f, viewport->WorkSize.y * 0.7f), ImGuiCond_FirstUseEver);
 }
 
 //======================================================================================================================
@@ -618,11 +692,12 @@ void EditorApp::DrawMenuBar()
         ImGui::MenuItem(HELP_WINDOW, nullptr, &mShowHelp);
         ImGui::MenuItem(PROBLEMS_WINDOW, nullptr, &mShowProblems);
         ImGui::Separator();
-        if (ImGui::MenuItem("Reset Layout"))
+        if (ImGui::MenuItem("Reset to the Default Layout"))
         {
             mResetLayout = true;
             mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowAnalysis = mShowHelp = mShowProblems = true;
         }
+        ImGui::SetItemTooltip("Shows every panel and puts each back in its usual place");
         ImGui::EndMenu();
     }
 
@@ -637,6 +712,7 @@ void EditorApp::DrawMenuBar()
             mAllowSavingSuppliedAeroplanes = false;
             mView.ResetSettings();
             mKeys.ResetToDefaults();
+            mAnalysis.ResetOptions();
         }
         ImGui::SetItemTooltip("Puts all the options, keys and mouse settings back as they were. The window layout is "
             "reset from the View menu.");
@@ -675,6 +751,7 @@ void EditorApp::DrawOutline()
 {
     if (!mShowOutline)
         return;
+    SetDefaultWindowSize();
     if (ImGui::Begin(OUTLINE_WINDOW, &mShowOutline))
     {
         if (!mDocument.IsOpen())
@@ -850,6 +927,11 @@ void EditorApp::DrawDetails()
 {
     if (!mShowDetails)
         return;
+    SetDefaultWindowSize();
+    // The details are the tab in front in the default layout. Panels are only docked a frame or two after the
+    // layout is built, so wait for that.
+    if (mFocusDetailsTab > 0 && --mFocusDetailsTab == 0)
+        ImGui::SetNextWindowFocus();
     if (!ImGui::Begin(DETAILS_WINDOW, &mShowDetails) || !mDocument.IsOpen())
     {
         if (!mDocument.IsOpen())
@@ -1074,6 +1156,7 @@ void EditorApp::DrawHelp()
 {
     if (!mShowHelp)
         return;
+    SetDefaultWindowSize();
     if (ImGui::Begin(HELP_WINDOW, &mShowHelp))
     {
         const ElementHelp* elementHelp = nullptr;
@@ -1121,6 +1204,7 @@ void EditorApp::DrawView()
         ImGui::PopStyleVar();
         return;
     }
+    SetDefaultWindowSize();
     bool visible = ImGui::Begin(VIEW_WINDOW, &mShowView);
     ImGui::PopStyleVar();
     if (visible)
@@ -1155,6 +1239,7 @@ void EditorApp::DrawSummary()
 {
     if (!mShowSummary)
         return;
+    SetDefaultWindowSize();
     if (ImGui::Begin(SUMMARY_WINDOW, &mShowSummary))
         mSummary.Draw(mAeroplane.get());
     ImGui::End();
@@ -1165,6 +1250,7 @@ void EditorApp::DrawControls()
 {
     if (!mShowControls)
         return;
+    SetDefaultWindowSize();
     if (ImGui::Begin(CONTROLS_WINDOW, &mShowControls))
     {
         if (mDocument.IsOpen())
@@ -1186,6 +1272,7 @@ void EditorApp::DrawAnalysis()
 {
     if (!mShowAnalysis)
         return;
+    SetDefaultWindowSize();
     if (ImGui::Begin(ANALYSIS_WINDOW, &mShowAnalysis))
     {
         // The wind tunnel moves the aeroplane, so put it back afterwards
@@ -1211,6 +1298,7 @@ void EditorApp::DrawProblems()
     // The count is in the title, but the window keeps the same identity
     std::string title = std::string(PROBLEMS_WINDOW) + (mProblems.empty() ? "" :
         " (" + std::to_string(mProblems.size()) + ")") + "###" + PROBLEMS_WINDOW;
+    SetDefaultWindowSize();
     if (ImGui::Begin(title.c_str(), &mShowProblems))
     {
         if (!mDocument.IsOpen())

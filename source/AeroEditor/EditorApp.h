@@ -70,6 +70,10 @@ private:
 
     void Frame();
     void SetUpDefaultLayout(unsigned dockspaceID, bool force);
+    /// Docks any panel that the saved layout doesn't know about beside the panel it goes with
+    void DockNewWindows();
+    /// A usable size and position for a panel that's floating with nothing saved
+    void SetDefaultWindowSize();
     void HandleShortcuts();
     void DrawMenuBar();
     void DrawOutline();
@@ -141,6 +145,7 @@ private:
     bool mAllowSavingSuppliedAeroplanes;
     bool mLayoutDone;
     bool mResetLayout;
+    int  mFocusDetailsTab; ///< Frames until the details are brought to the front, after building the default layout
     bool mShowOutline;
     bool mShowDetails;
     bool mShowView;

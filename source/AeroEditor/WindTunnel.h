@@ -29,6 +29,8 @@ struct WindTunnelSettings
     float mStep = 1.0f;
     float mArea = 0.0f;        ///< The reference area and chord for the coefficients
     float mChord = 0.0f;
+    int   mFirstSettleSteps = 240; ///< Physics steps to let things settle at the first angle
+    int   mSettleSteps = 40;       ///< And at each angle after that
 };
 
 struct WindTunnelResult
@@ -50,6 +52,8 @@ struct WindTunnelResult
     float mTrimCL = 0.0f;
     float mTrimSpeed = 0.0f;
     float mTrimLD = 0.0f;
+
+    float mMilliseconds = 0.0f;  ///< How long the measurement took
 
     std::string mProblem;
 };

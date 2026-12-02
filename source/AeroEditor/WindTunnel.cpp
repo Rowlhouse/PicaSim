@@ -6,6 +6,7 @@
 #include "EntityManager.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace
@@ -28,6 +29,7 @@ Transform PitchedUp(float alphaDegrees, const Vector3& position)
 //======================================================================================================================
 WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& settings)
 {
+    const auto startTime = std::chrono::steady_clock::now();
     WindTunnelResult result;
     result.mSettings = settings;
     AeroplanePhysics* physics = aeroplane.GetPhysics();
@@ -69,7 +71,7 @@ WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& s
         const Vector3 velocity = wind + Vector3(settings.mAirspeed, 0.0f, 0.0f);
 
         // Let the wash, servos and propellers settle, and keep the last forces
-        const int numSteps = first ? 240 : 40;
+        const int numSteps = std::max(first ? settings.mFirstSettleSteps : settings.mSettleSteps, 1);
         first = false;
         Vector3 force(0, 0, 0), torque(0, 0, 0);
         for (int i = 0 ; i != numSteps ; ++i)
@@ -145,5 +147,7 @@ WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& s
             break;
         }
     }
+    result.mMilliseconds = std::chrono::duration<float, std::milli>(
+        std::chrono::steady_clock::now() - startTime).count();
     return result;
 }

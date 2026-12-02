@@ -112,8 +112,8 @@ bool WindTunnel(EditorController& controller, const std::string& settingsFile)
     settings.mArea = layout.mWingArea;
     settings.mChord = layout.mMeanChord;
     WindTunnelResult result = RunWindTunnel(aeroplane, settings);
-    printf("%s: %.1f m/s, area %.4f m^2, chord %.3f m, mass %.3f kg\n", settingsFile.c_str(), settings.mAirspeed,
-        settings.mArea, settings.mChord, result.mMass);
+    printf("%s: %.1f m/s, area %.4f m^2, chord %.3f m, mass %.3f kg, took %.0f ms\n", settingsFile.c_str(),
+        settings.mAirspeed, settings.mArea, settings.mChord, result.mMass, result.mMilliseconds);
     if (!result.mProblem.empty())
     {
         printf("  %s\n", result.mProblem.c_str());
