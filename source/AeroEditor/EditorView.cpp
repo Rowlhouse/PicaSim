@@ -146,6 +146,30 @@ void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre,
     ImGui::SetItemTooltip("%s", tooltip);
     sameLineIfFits("Model", true);
     ImGui::Checkbox("Model", &mShowModel);
+    if (mModelNames.size() > 1)
+    {
+        // A choice of the aeroplane's models (its colour schemes)
+        ImGui::SameLine();
+        int showing = std::min(std::max(mShowingModel, 0), (int) mModelNames.size() - 1);
+        float width = 0.0f;
+        for (const std::string& name : mModelNames)
+            width = std::max(width, ImGui::CalcTextSize(name.c_str()).x);
+        ImGui::SetNextItemWidth(width + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2.0f);
+        if (ImGui::BeginCombo("##model", mModelNames[showing].c_str()))
+        {
+            for (int i = 0 ; i != (int) mModelNames.size() ; ++i)
+            {
+                if (ImGui::Selectable(mModelNames[i].c_str(), i == showing) && i != showing)
+                {
+                    mChosenModel = i;
+                    rebuild = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("Which of the aeroplane's models to show, like the colour scheme in PicaSim. This "
+            "doesn't change the files.");
+    }
     sameLineIfFits("Physics parts", true);
     ImGui::Checkbox("Physics parts", &mShowParts);
     sameLineIfFits("Centre of mass", true);

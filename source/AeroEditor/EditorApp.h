@@ -101,8 +101,14 @@ private:
     void RequestAction(PendingAction action, const std::string& path = "");
     void DoAction(PendingAction action, const std::string& path);
     void OpenFile(const std::string& path);
-    /// Saves, or asks for a name for a user copy if this is a supplied aeroplane. Returns true if it saved.
+    /// Saves, or asks for a name for a copy if this is a supplied aeroplane. Returns true if it saved.
     bool SaveOrAskForName();
+    /// Shows Save As, with the name filled in
+    void OpenSaveAs();
+    /// Remembers a file in Open Recent
+    void AddRecentFile(const std::string& path);
+    /// The names of the aeroplane's 3D models, from its Graphics/Model elements
+    std::vector<std::string> GetModelNames() const;
     void RefreshAeroplaneList();
     void ShowMessage(const std::string& message);
     void UpdateWindowTitle();
@@ -180,6 +186,10 @@ private:
     std::vector<AeroplaneEntry> mAeroplanes;
     char mFilter[128];
     char mNewName[128];
+    bool mSaveAsSupplied = false;     ///< Save As makes a supplied aeroplane, rather than a user one
+    std::string mSuppliedSavePath;    ///< A supplied aeroplane made with Save As, which can then be saved
+    int  mOpenSelection = -1;         ///< The aeroplane chosen in the Open window
+    std::vector<std::string> mRecentFiles; ///< Most recent first
     std::string mMessage;
     bool mOpenMessagePopup;
     std::string mIniPath;

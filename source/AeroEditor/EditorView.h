@@ -44,6 +44,13 @@ public:
 
     /// Looks at the point, at a distance that shows something of this size. resetDirection looks from the front left.
     void Focus(const Vector3& centre, float size, bool resetDirection);
+
+    /// The aeroplane's 3D models (from its Graphics/Model elements) and which one is showing, for the toolbar.
+    /// Choosing another one asks for the aeroplane to be rebuilt, and GetChosenModel then gives it.
+    void SetModels(const std::vector<std::string>& names, int showing) {mModelNames = names; mShowingModel = showing;}
+    /// The model chosen in the toolbar, or -1 to use the one the settings file gives
+    int GetChosenModel() const {return mChosenModel;}
+    void ResetChosenModel() {mChosenModel = -1;}
     /// Looks at the pivot from this direction (in degrees), keeping the distance
     void SetViewAngles(float yaw, float pitch) {mYaw = yaw; mPitch = pitch;}
 
@@ -91,6 +98,9 @@ private:
     bool mShowShadow;
     Tool mTool;
     bool mLocalAxes;
+    std::vector<std::string> mModelNames;
+    int  mShowingModel = 0;
+    int  mChosenModel = -1;
     bool mUsingGizmo;
 };
 

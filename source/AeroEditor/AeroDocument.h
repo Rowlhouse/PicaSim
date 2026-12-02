@@ -27,10 +27,11 @@ public:
     /// Writes both files back to where they came from
     bool Save(std::string& error);
 
-    /// Saves a copy as a new user aeroplane, in UserData/Aeroplanes/<name> with its settings in
-    /// UserSettings/Aeroplane/<name>.xml, and carries on editing the copy. The copy uses the same model, textures
-    /// and aerofoils as the original.
-    bool SaveAsUserAeroplane(const std::string& name, std::string& error);
+    /// Saves a copy as a new aeroplane and carries on editing the copy. A user aeroplane goes in
+    /// UserData/Aeroplanes/<name> with its settings in UserSettings/Aeroplane/<name>.xml, and a supplied one in
+    /// SystemData/Aeroplanes/<name> and SystemSettings/Aeroplane/<name>.xml (relative to the data directory). The
+    /// copy uses the same model, textures and aerofoils as the original.
+    bool SaveAs(const std::string& name, bool supplied, std::string& error);
 
     bool IsModified() const;
 

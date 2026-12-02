@@ -158,7 +158,7 @@ bool AeroDocument::Save(std::string& error)
 }
 
 //======================================================================================================================
-bool AeroDocument::SaveAsUserAeroplane(const std::string& name, std::string& error)
+bool AeroDocument::SaveAs(const std::string& name, bool supplied, std::string& error)
 {
     if (name.empty() || name.find_first_of("/\\:*?\"<>|") != std::string::npos || name[0] == '.')
     {
@@ -166,22 +166,23 @@ bool AeroDocument::SaveAsUserAeroplane(const std::string& name, std::string& err
         return false;
     }
 
-    std::string userData = Platform::GetUserDataPath();
-    std::string userSettings = Platform::GetUserSettingsPath();
-    std::string aeroplaneName = "UserData/Aeroplanes/" + name;
-    std::string folder = userData + "Aeroplanes/" + name;
-    std::string settingsPath = userSettings + "Aeroplane/" + name + ".xml";
+    // Where the data and settings go: the user's own folders, or beside the supplied aeroplanes
+    std::string dataRoot = supplied ? std::string("SystemData/") : Platform::GetUserDataPath();
+    std::string settingsRoot = supplied ? std::string("SystemSettings/") : Platform::GetUserSettingsPath();
+    std::string aeroplaneName = (supplied ? "SystemData/Aeroplanes/" : "UserData/Aeroplanes/") + name;
+    std::string folder = dataRoot + "Aeroplanes/" + name;
+    std::string settingsPath = settingsRoot + "Aeroplane/" + name + ".xml";
     if (FileSystem::Exists(folder + "/Aeroplane.xml") || FileSystem::Exists(settingsPath))
     {
-        error = "There's already a user aeroplane called " + name;
+        error = std::string("There's already ") + (supplied ? "a supplied" : "a user") + " aeroplane called " + name;
         return false;
     }
 
-    FileSystem::MakeDirectory(userData);
-    FileSystem::MakeDirectory(userData + "Aeroplanes");
+    FileSystem::MakeDirectory(dataRoot);
+    FileSystem::MakeDirectory(dataRoot + "Aeroplanes");
     FileSystem::MakeDirectory(folder);
-    FileSystem::MakeDirectory(userSettings);
-    FileSystem::MakeDirectory(userSettings + "Aeroplane");
+    FileSystem::MakeDirectory(settingsRoot);
+    FileSystem::MakeDirectory(settingsRoot + "Aeroplane");
 
     if (!WriteTextFile(folder + "/Aeroplane.xml", mAeroplane.GetText()))
     {
@@ -189,7 +190,7 @@ bool AeroDocument::SaveAsUserAeroplane(const std::string& name, std::string& err
         return false;
     }
 
-    // The settings point at the copy, and it's shown in the User tab
+    // The settings point at the copy, and a user aeroplane is shown in the User tab
     XmlText settings = mSettings;
     int root = settings.FindChild(-1, "AeroplaneSettings");
     if (root < 0)
@@ -202,7 +203,7 @@ bool AeroDocument::SaveAsUserAeroplane(const std::string& name, std::string& err
     settings.SetAttribute(root, "mTitle", name);
     const std::string* type = settings.GetElement(root).GetAttribute("mType");
     unsigned typeBits = type ? (unsigned) strtoul(type->c_str(), nullptr, 10) : 0;
-    settings.SetAttribute(root, "mType", std::to_string(typeBits | 4));
+    settings.SetAttribute(root, "mType", std::to_string(supplied ? (typeBits & ~4u) : (typeBits | 4u)));
     if (!WriteTextFile(settingsPath, settings.GetText()))
     {
         error = "Couldn't write " + settingsPath;

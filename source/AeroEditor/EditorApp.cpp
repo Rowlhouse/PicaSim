@@ -244,6 +244,8 @@ Aeroplane* EditorApp::BuildAeroplane(const std::string& text, std::string& probl
             as.ReadFromDoc(settingsDoc, true);
     }
     as.mName = mDocument.GetAeroplaneName();
+    if (mView.GetChosenModel() >= 0)
+        as.mColourScheme = mView.GetChosenModel();
 
     if (mAeroplane)
         mAeroplane->Terminate();
@@ -369,6 +371,8 @@ void EditorApp::SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* ent
     int value;
     if (sscanf(line, "AllowSavingSuppliedAeroplanes=%d", &value) == 1)
         app->mAllowSavingSuppliedAeroplanes = value != 0;
+    else if (strncmp(line, "Recent=", 7) == 0 && line[7])
+        app->mRecentFiles.push_back(line + 7);
     else if (sscanf(line, "Theme=%d", &value) == 1)
         app->mTheme = (EditorTheme) std::min(std::max(value, 0), (int) NUM_THEMES - 1);
     else if (!app->mView.ReadSetting(line) && !app->mAnalysis.ReadSetting(line))
@@ -382,6 +386,8 @@ void EditorApp::SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, I
     buffer->appendf("[%s][Options]\n", handler->TypeName);
     buffer->appendf("AllowSavingSuppliedAeroplanes=%d\n", app->mAllowSavingSuppliedAeroplanes ? 1 : 0);
     buffer->appendf("Theme=%d\n", (int) app->mTheme);
+    for (const std::string& path : app->mRecentFiles)
+        buffer->appendf("Recent=%s\n", path.c_str());
     app->mView.WriteSettings(*buffer);
     app->mAnalysis.WriteSettings(*buffer);
     app->mKeys.WriteSettings(*buffer);
@@ -586,6 +592,9 @@ void EditorApp::SetDefaultWindowSize()
 //======================================================================================================================
 void EditorApp::HandleShortcuts()
 {
+    // Not while a dialog is waiting for an answer
+    if (ImGui::GetTopMostPopupModal())
+        return;
     if (mKeys.Pressed(KeyBindings::OPEN))
         RequestAction(PENDING_OPEN);
     if (mDocument.IsOpen() && mKeys.Pressed(KeyBindings::SAVE))
@@ -680,14 +689,41 @@ void EditorApp::DrawMenuBar()
     {
         if (ImGui::MenuItem("Open...", "Ctrl+O"))
             RequestAction(PENDING_OPEN);
+        if (ImGui::BeginMenu("Open Recent", !mRecentFiles.empty()))
+        {
+            // Shown by title where the aeroplane is known, with the file in the tooltip
+            if (mAeroplanes.empty())
+                RefreshAeroplaneList();
+            std::string chosen;
+            for (const std::string& path : mRecentFiles)
+            {
+                std::string label = path;
+                for (const AeroplaneEntry& entry : mAeroplanes)
+                {
+                    if (entry.mPath == path)
+                        label = entry.mTitle + (entry.mUser ? "  (user)" : "");
+                }
+                if (ImGui::MenuItem((label + "##" + path).c_str()))
+                    chosen = path;
+                ImGui::SetItemTooltip("%s", path.c_str());
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("Clear the List"))
+            {
+                mRecentFiles.clear();
+                ImGui::MarkIniSettingsDirty();
+            }
+            ImGui::EndMenu();
+            if (!chosen.empty())
+                RequestAction(PENDING_OPEN, chosen);
+        }
+        ImGui::Separator();
         if (ImGui::MenuItem("Save", "Ctrl+S", false, mDocument.IsOpen()))
             SaveOrAskForName();
-        if (ImGui::MenuItem("Save as User Aeroplane...", nullptr, false, mDocument.IsOpen()))
-        {
-            strncpy(mNewName, mDocument.GetTitle().c_str(), sizeof(mNewName) - 1);
-            mNewName[sizeof(mNewName) - 1] = 0;
-            mOpenSaveAsPopup = true;
-        }
+        if (ImGui::MenuItem("Save As...", nullptr, false, mDocument.IsOpen()))
+            OpenSaveAs();
+        ImGui::SetItemTooltip("Saves a copy as a new user or supplied aeroplane, and carries on editing the copy");
+        ImGui::Separator();
         if (ImGui::MenuItem("Close", nullptr, false, mDocument.IsOpen()))
             RequestAction(PENDING_CLOSE);
         ImGui::Separator();
@@ -1259,6 +1295,9 @@ void EditorApp::DrawView()
             int clicked = -2;
             GizmoTarget gizmo;
             PrepareGizmo(gizmo);
+            std::vector<std::string> models = GetModelNames();
+            mView.SetModels(models, models.empty() ? 0 :
+                mAeroplane->GetAeroplaneSettings().mColourScheme % (int) models.size());
             if (mView.Draw(mAeroplane->GetTransform().GetTrans(), size, airflowSpeed, parts, mSelected, clicked,
                 gizmo))
                 mBuiltChangeCount = mDocument.GetChangeCount() - 1;
@@ -1442,45 +1481,56 @@ void EditorApp::RefreshAeroplaneList()
 //======================================================================================================================
 void EditorApp::DrawOpenWindow()
 {
-    if (!mShowOpenWindow)
-        return;
-    if (mAeroplanes.empty())
-        RefreshAeroplaneList();
-
-    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 36, ImGui::GetFontSize() * 30), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-    if (ImGui::Begin("Open an Aeroplane", &mShowOpenWindow, ImGuiWindowFlags_NoDocking))
+    const char* title = "Open an Aeroplane";
+    if (mShowOpenWindow && !ImGui::IsPopupOpen(title))
     {
+        if (mAeroplanes.empty())
+            RefreshAeroplaneList();
+        mOpenSelection = -1;
+        ImGui::OpenPopup(title);
+    }
+    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 36, ImGui::GetFontSize() * 30), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    bool open = true;
+    std::string toOpen;
+    if (ImGui::BeginPopupModal(title, &open))
+    {
+        const ImGuiStyle& style = ImGui::GetStyle();
         ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 6);
         if (ImGui::IsWindowAppearing())
             ImGui::SetKeyboardFocusHere();
         ImGui::InputTextWithHint("##filter", "Search", mFilter, sizeof(mFilter));
         ImGui::SameLine();
         if (ImGui::Button("Refresh"))
+        {
             RefreshAeroplaneList();
+            mOpenSelection = -1;
+        }
 
         std::string filter = Lower(mFilter);
         if (ImGui::BeginTable("aeroplanes", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
-            ImGuiTableFlags_SizingStretchProp, ImVec2(0, -ImGui::GetFrameHeightWithSpacing())))
+            ImGuiTableFlags_SizingStretchProp, ImVec2(0, -(ImGui::GetFrameHeight() + style.ItemSpacing.y * 2.0f))))
         {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Aeroplane", ImGuiTableColumnFlags_WidthStretch, 2.0f);
             ImGui::TableSetupColumn("Where", ImGuiTableColumnFlags_WidthStretch, 1.0f);
             ImGui::TableHeadersRow();
-            for (size_t i = 0 ; i != mAeroplanes.size() ; ++i)
+            for (int i = 0 ; i != (int) mAeroplanes.size() ; ++i)
             {
                 const AeroplaneEntry& entry = mAeroplanes[i];
                 if (!filter.empty() && Lower(entry.mTitle).find(filter) == std::string::npos &&
                     Lower(entry.mPath).find(filter) == std::string::npos)
                     continue;
-                ImGui::PushID((int) i);
+                ImGui::PushID(i);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                if (ImGui::Selectable(entry.mTitle.c_str(), false,
-                    ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick) &&
-                    ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                // A click chooses it, and a double click opens it
+                if (ImGui::Selectable(entry.mTitle.c_str(), i == mOpenSelection,
+                    ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
                 {
-                    RequestAction(PENDING_OPEN, entry.mPath);
+                    mOpenSelection = i;
+                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                        toOpen = entry.mPath;
                 }
                 ImGui::SetItemTooltip("%s\n%s", entry.mPath.c_str(), entry.mName.c_str());
                 ImGui::TableNextColumn();
@@ -1489,9 +1539,31 @@ void EditorApp::DrawOpenWindow()
             }
             ImGui::EndTable();
         }
-        ImGui::TextDisabled("Double-click an aeroplane to open it");
+
+        // A hint on the left, and the buttons on the right
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Double-click an aeroplane, or choose one and press Open");
+        const float openWidth = ImGui::CalcTextSize("Open").x + style.FramePadding.x * 2.0f;
+        const float cancelWidth = ImGui::CalcTextSize("Cancel").x + style.FramePadding.x * 2.0f;
+        ImGui::SameLine(ImGui::GetContentRegionMax().x - openWidth - cancelWidth - style.ItemSpacing.x);
+        if (ImGui::Button("Cancel"))
+            open = false;
+        ImGui::SameLine();
+        bool canOpen = mOpenSelection >= 0 && mOpenSelection < (int) mAeroplanes.size();
+        ImGui::BeginDisabled(!canOpen);
+        if (ImGui::Button("Open") || (canOpen && ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::GetIO().WantTextInput))
+            toOpen = mAeroplanes[mOpenSelection].mPath;
+        ImGui::EndDisabled();
+
+        if (!toOpen.empty() || !open)
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
-    ImGui::End();
+    if (!open || !toOpen.empty())
+        mShowOpenWindow = false;
+    // After the dialog has gone, in case there are unsaved changes to ask about
+    if (!toOpen.empty())
+        RequestAction(PENDING_OPEN, toOpen);
 }
 
 //======================================================================================================================
@@ -1543,7 +1615,9 @@ void EditorApp::OpenFile(const std::string& path)
         ControlsPanel::CentreAll(mController);
         mAnalysis.Reset();
         mTrim.Reset();
+        mView.ResetChosenModel();
         mShowOpenWindow = false;
+        AddRecentFile(path);
     }
     else
     {
@@ -1552,13 +1626,54 @@ void EditorApp::OpenFile(const std::string& path)
 }
 
 //======================================================================================================================
+void EditorApp::OpenSaveAs()
+{
+    strncpy(mNewName, mDocument.GetTitle().c_str(), sizeof(mNewName) - 1);
+    mNewName[sizeof(mNewName) - 1] = 0;
+    mSaveAsSupplied = false;
+    mOpenSaveAsPopup = true;
+}
+
+//======================================================================================================================
+void EditorApp::AddRecentFile(const std::string& givenPath)
+{
+    // With forward slashes, so the same file is only listed once, and matches the list of aeroplanes
+    std::string path = givenPath;
+    std::replace(path.begin(), path.end(), '\\', '/');
+    mRecentFiles.erase(std::remove(mRecentFiles.begin(), mRecentFiles.end(), path), mRecentFiles.end());
+    mRecentFiles.insert(mRecentFiles.begin(), path);
+    if (mRecentFiles.size() > 10)
+        mRecentFiles.resize(10);
+    ImGui::MarkIniSettingsDirty();
+}
+
+//======================================================================================================================
+std::vector<std::string> EditorApp::GetModelNames() const
+{
+    std::vector<std::string> names;
+    const XmlText& xml = mDocument.GetAeroplane();
+    int graphics = xml.FindChild(-1, "Graphics");
+    if (graphics < 0)
+        return names;
+    for (int child : xml.GetElement(graphics).mChildren)
+    {
+        const XmlText::Element& e = xml.GetElement(child);
+        if (e.mName != "Model")
+            continue;
+        const std::string* name = e.GetAttribute("name");
+        names.push_back(name && !name->empty() ? *name : "Model " + std::to_string(names.size() + 1));
+    }
+    return names;
+}
+
+//======================================================================================================================
 bool EditorApp::SaveOrAskForName()
 {
-    if (mDocument.IsSystemAeroplane() && !mAllowSavingSuppliedAeroplanes)
+    // A supplied aeroplane is saved as a copy, unless that's allowed or it was made here with Save As
+    if (mDocument.IsSystemAeroplane() && !mAllowSavingSuppliedAeroplanes &&
+        mDocument.GetAeroplanePath() != mSuppliedSavePath)
     {
-        strncpy(mNewName, mDocument.GetTitle().c_str(), sizeof(mNewName) - 1);
-        mNewName[sizeof(mNewName) - 1] = 0;
-        mOpenSaveAsPopup = true;
+        OpenSaveAs();
         return false;
     }
     std::string error;
@@ -1573,7 +1688,7 @@ bool EditorApp::SaveOrAskForName()
 //======================================================================================================================
 void EditorApp::DrawSaveAsPopup()
 {
-    const char* title = "Save as User Aeroplane";
+    const char* title = "Save As";
     if (mOpenSaveAsPopup)
     {
         ImGui::OpenPopup(title);
@@ -1583,24 +1698,50 @@ void EditorApp::DrawSaveAsPopup()
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
 
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28);
-    if (mDocument.IsSystemAeroplane())
-        ImGui::TextUnformatted("This aeroplane is supplied with PicaSim, so your changes will be saved as a new "
-            "user aeroplane. It will use the same model and aerofoils.");
+    const float width = ImGui::GetFontSize() * 30;
+    ImGui::PushTextWrapPos(width);
+    if (mDocument.IsSystemAeroplane() && !mAllowSavingSuppliedAeroplanes &&
+        mDocument.GetAeroplanePath() != mSuppliedSavePath)
+        ImGui::TextUnformatted("This aeroplane is supplied with PicaSim, so your changes are saved as a new "
+            "aeroplane. It uses the same model and aerofoils.");
     else
-        ImGui::TextUnformatted("This saves a copy as a new user aeroplane, and carries on editing the copy.");
+        ImGui::TextUnformatted("This saves a copy as a new aeroplane, and carries on editing the copy. It uses the "
+            "same model and aerofoils.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     if (ImGui::IsWindowAppearing())
         ImGui::SetKeyboardFocusHere();
+    ImGui::SetNextItemWidth(width * 0.6f);
     bool enter = ImGui::InputText("Name", mNewName, sizeof(mNewName), ImGuiInputTextFlags_EnterReturnsTrue);
+
+    ImGui::Spacing();
+    int supplied = mSaveAsSupplied ? 1 : 0;
+    ImGui::RadioButton("A user aeroplane", &supplied, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("A supplied aeroplane", &supplied, 1);
+    mSaveAsSupplied = supplied != 0;
+    ImGui::PushTextWrapPos(width);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    if (mSaveAsSupplied)
+        ImGui::TextWrapped("In SystemData/Aeroplanes/%s, with its settings in SystemSettings/Aeroplane/%s.xml, "
+            "beside the aeroplanes that come with PicaSim. For adding an aeroplane to PicaSim itself.", mNewName,
+            mNewName);
+    else
+        ImGui::TextWrapped("In your UserData/Aeroplanes/%s, with its settings in UserSettings/Aeroplane/%s.xml. It "
+            "shows in the User tab. This is the usual choice.", mNewName, mNewName);
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+
     ImGui::Spacing();
     if (ImGui::Button("Save") || enter)
     {
         std::string error;
-        if (mDocument.SaveAsUserAeroplane(mNewName, error))
+        if (mDocument.SaveAs(mNewName, mSaveAsSupplied, error))
         {
             mAeroplanes.clear();
+            if (mSaveAsSupplied)
+                mSuppliedSavePath = mDocument.GetAeroplanePath();
+            AddRecentFile(mDocument.HasSettings() ? mDocument.GetSettingsPath() : mDocument.GetAeroplanePath());
             ImGui::CloseCurrentPopup();
             if (mAfterSaveAction != PENDING_NONE)
             {
