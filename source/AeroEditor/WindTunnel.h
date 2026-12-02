@@ -61,4 +61,25 @@ struct WindTunnelResult
 /// Runs the measurement. The aeroplane is left wherever the measurement put it, so the caller needs to put it back.
 WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& settings);
 
+/// The pitching moment when the aeroplane is flying at an airspeed with its lift holding up its weight: the angle of
+/// attack for that lift is found first. A trimmed aeroplane has no pitching moment there.
+struct TrimPoint
+{
+    bool  mFound = false;
+    float mAlpha = 0.0f;   ///< degrees
+    float mCL = 0.0f;
+    float mCD = 0.0f;
+    float mCM = 0.0f;
+    std::string mProblem;
+};
+
+/// Measures the trim point at this airspeed, with the controls as they are. area and chord are the reference for the
+/// coefficients. The aeroplane is left wherever the measurement put it.
+TrimPoint MeasureTrimPoint(Aeroplane& aeroplane, float airspeed, float area, float chord);
+
+/// The static margin near this angle of attack, from the change in CM and CL either side of it, as a fraction of
+/// the chord (positive is stable). Returns false if the lift doesn't change there.
+bool MeasureStaticMargin(Aeroplane& aeroplane, float airspeed, float alpha, float area, float chord,
+    float& margin);
+
 #endif

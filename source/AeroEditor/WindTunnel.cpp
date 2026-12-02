@@ -24,6 +24,55 @@ Transform PitchedUp(float alphaDegrees, const Vector3& position)
     tm.SetTrans(position);
     return tm;
 }
+
+//======================================================================================================================
+/// High enough that there's no ground effect (which fades out by about 0.76 of the span above the ground)
+Vector3 GetTunnelPosition(const AeroplanePhysics& physics)
+{
+    const float size = physics.getAABBRadius() * 2.0f;
+    const float terrainHeight = Environment::GetInstance().GetTerrain().GetTerrainHeightFast(0.0f, 0.0f, true);
+    return Vector3(0.0f, 0.0f, terrainHeight + std::max(50.0f, size * 5.0f));
+}
+
+//======================================================================================================================
+/// Holds the aeroplane at this angle of attack in the airflow, lets the wash, servos and propellers settle for
+/// numSteps physics steps, and measures the forces
+WindTunnelPoint MeasureAt(Aeroplane& aeroplane, float alpha, float airspeed, float area, float chord, int numSteps)
+{
+    AeroplanePhysics* physics = aeroplane.GetPhysics();
+    const Vector3 position = GetTunnelPosition(*physics);
+    // The physics runs in steps of this size in the game
+    const float deltaTime = 1.0f / 240.0f;
+    const float q = 0.5f * aeroplane.GetAirDensity() * airspeed * airspeed;
+
+    const Transform tm = PitchedUp(alpha, position);
+    // Move so the air goes past at the airspeed, whatever the wind is doing
+    const Vector3 wind = Environment::GetInstance().GetWindAtPosition(position, Environment::WIND_TYPE_ALL);
+    const Vector3 velocity = wind + Vector3(airspeed, 0.0f, 0.0f);
+
+    Vector3 force(0, 0, 0), torque(0, 0, 0);
+    for (int i = 0 ; i < std::max(numSteps, 1) ; ++i)
+    {
+        aeroplane.SetTransform(tm, velocity, Vector3(0, 0, 0));
+        physics->ClearAppliedForces();
+        physics->EntityUpdate(deltaTime, ENTITY_LEVEL_LOOP_PRE_PHYSICS);
+        force = physics->GetAppliedForce();
+        torque = physics->GetAppliedTorque();
+    }
+    physics->ClearAppliedForces();
+
+    // The air comes from straight ahead along x, so lift is up and drag is backwards. The aeroplane's y axis points
+    // left, so a nose up moment is a negative torque about it.
+    WindTunnelPoint point;
+    point.mAlpha = alpha;
+    point.mLift = force.z;
+    point.mDrag = -force.x;
+    point.mMoment = -torque.Dot(tm.RowY());
+    point.mCL = point.mLift / (q * area);
+    point.mCD = point.mDrag / (q * area);
+    point.mCM = point.mMoment / (q * area * chord);
+    return point;
+}
 }
 
 //======================================================================================================================
@@ -53,48 +102,13 @@ WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& s
     result.mDensity = aeroplane.GetAirDensity();
     result.mMass = physics->GetMass();
 
-    // High enough that there's no ground effect (which fades out by about 0.76 of the span above the ground)
-    const float size = physics->getAABBRadius() * 2.0f;
-    const float terrainHeight = Environment::GetInstance().GetTerrain().GetTerrainHeightFast(0.0f, 0.0f, true);
-    const Vector3 position(0.0f, 0.0f, terrainHeight + std::max(50.0f, size * 5.0f));
-
-    // The physics runs in steps of this size in the game
-    const float deltaTime = 1.0f / 240.0f;
-    const float q = 0.5f * result.mDensity * settings.mAirspeed * settings.mAirspeed;
-
     bool first = true;
     for (float alpha = settings.mMinAlpha ; alpha <= settings.mMaxAlpha + 1e-3f ; alpha += settings.mStep)
     {
-        const Transform tm = PitchedUp(alpha, position);
-        // Move so the air goes past at the airspeed, whatever the wind is doing
-        const Vector3 wind = Environment::GetInstance().GetWindAtPosition(position, Environment::WIND_TYPE_ALL);
-        const Vector3 velocity = wind + Vector3(settings.mAirspeed, 0.0f, 0.0f);
-
-        // Let the wash, servos and propellers settle, and keep the last forces
-        const int numSteps = std::max(first ? settings.mFirstSettleSteps : settings.mSettleSteps, 1);
+        // Let the wash, servos and propellers settle (for longer at the start), and keep the last forces
+        result.mPoints.push_back(MeasureAt(aeroplane, alpha, settings.mAirspeed, settings.mArea, settings.mChord,
+            first ? settings.mFirstSettleSteps : settings.mSettleSteps));
         first = false;
-        Vector3 force(0, 0, 0), torque(0, 0, 0);
-        for (int i = 0 ; i != numSteps ; ++i)
-        {
-            aeroplane.SetTransform(tm, velocity, Vector3(0, 0, 0));
-            physics->ClearAppliedForces();
-            physics->EntityUpdate(deltaTime, ENTITY_LEVEL_LOOP_PRE_PHYSICS);
-            force = physics->GetAppliedForce();
-            torque = physics->GetAppliedTorque();
-        }
-        physics->ClearAppliedForces();
-
-        // The air comes from straight ahead along x, so lift is up and drag is backwards. The aeroplane's y axis
-        // points left, so a nose up moment is a negative torque about it.
-        WindTunnelPoint point;
-        point.mAlpha = alpha;
-        point.mLift = force.z;
-        point.mDrag = -force.x;
-        point.mMoment = -torque.Dot(tm.RowY());
-        point.mCL = point.mLift / (q * settings.mArea);
-        point.mCD = point.mDrag / (q * settings.mArea);
-        point.mCM = point.mMoment / (q * settings.mArea * settings.mChord);
-        result.mPoints.push_back(point);
     }
 
     // The static margin, from a straight line fitted to CM against CL where the flow is attached (around the middle
@@ -150,4 +164,81 @@ WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& s
     result.mMilliseconds = std::chrono::duration<float, std::milli>(
         std::chrono::steady_clock::now() - startTime).count();
     return result;
+}
+
+//======================================================================================================================
+TrimPoint MeasureTrimPoint(Aeroplane& aeroplane, float airspeed, float area, float chord)
+{
+    TrimPoint result;
+    AeroplanePhysics* physics = aeroplane.GetPhysics();
+    if (!physics || area <= 0.0f || chord <= 0.0f || airspeed <= 0.0f)
+    {
+        result.mProblem = "There's no aeroplane, main wing or airspeed to work with";
+        return result;
+    }
+    // The lift coefficient that holds up the weight
+    const float gravity = EntityManager::GetInstance().GetDynamicsWorld().getGravity().length();
+    const float q = 0.5f * aeroplane.GetAirDensity() * airspeed * airspeed;
+    const float requiredCL = physics->GetMass() * gravity / (q * area);
+
+    // Find where the lift curve first reaches it, going up from a little below zero lift, then narrow it down
+    const int settle = 40;
+    WindTunnelPoint below = MeasureAt(aeroplane, -6.0f, airspeed, area, chord, 240);
+    if (below.mCL > requiredCL)
+    {
+        result.mProblem = "Too fast: the lift is more than the weight even at -6\xc2\xb0";
+        return result;
+    }
+    WindTunnelPoint above = below;
+    bool bracketed = false;
+    for (float alpha = -4.0f ; alpha <= 24.0f ; alpha += 2.0f)
+    {
+        WindTunnelPoint p = MeasureAt(aeroplane, alpha, airspeed, area, chord, settle);
+        if (p.mCL >= requiredCL)
+        {
+            above = p;
+            bracketed = true;
+            break;
+        }
+        if (p.mCL < below.mCL - 0.05f)
+            break; // past the stall
+        below = p;
+    }
+    if (!bracketed)
+    {
+        result.mProblem = "Too slow: the aeroplane stalls before its lift holds up its weight";
+        return result;
+    }
+    for (int i = 0 ; i != 10 ; ++i)
+    {
+        float f = (requiredCL - below.mCL) / std::max(above.mCL - below.mCL, 1e-6f);
+        float alpha = below.mAlpha + ClampToRange(f, 0.1f, 0.9f) * (above.mAlpha - below.mAlpha);
+        WindTunnelPoint p = MeasureAt(aeroplane, alpha, airspeed, area, chord, settle);
+        if (p.mCL < requiredCL)
+            below = p;
+        else
+            above = p;
+        if (above.mAlpha - below.mAlpha < 0.01f)
+            break;
+    }
+    float f = ClampToRange((requiredCL - below.mCL) / std::max(above.mCL - below.mCL, 1e-6f), 0.0f, 1.0f);
+    result.mFound = true;
+    result.mAlpha = below.mAlpha + f * (above.mAlpha - below.mAlpha);
+    result.mCL = requiredCL;
+    result.mCD = below.mCD + f * (above.mCD - below.mCD);
+    result.mCM = below.mCM + f * (above.mCM - below.mCM);
+    return result;
+}
+
+//======================================================================================================================
+bool MeasureStaticMargin(Aeroplane& aeroplane, float airspeed, float alpha, float area, float chord, float& margin)
+{
+    if (!aeroplane.GetPhysics() || area <= 0.0f || chord <= 0.0f)
+        return false;
+    WindTunnelPoint a = MeasureAt(aeroplane, alpha - 1.5f, airspeed, area, chord, 120);
+    WindTunnelPoint b = MeasureAt(aeroplane, alpha + 1.5f, airspeed, area, chord, 40);
+    if (fabsf(b.mCL - a.mCL) < 1e-4f)
+        return false;
+    margin = -(b.mCM - a.mCM) / (b.mCL - a.mCL);
+    return true;
 }

@@ -7,6 +7,9 @@
 //     Checks that the editor places and rotates wings as PicaSim does, for the given or all supplied aeroplanes.
 //   AeroEditor --wind-tunnel <aeroplane settings file> [more files...]
 //     Prints the wind tunnel curves, static margin and trim for each aeroplane, with the controls centred.
+//   AeroEditor --trim <aeroplane settings file> <speed> mass|position|tail
+//     Trims the aeroplane at the speed by changing its ballast's mass or position, or its tailplane's angle, and
+//     checks the result with the wind tunnel.
 //   AeroEditor --test
 //     Checks that editing files keeps them readable and unchanged apart from the edits.
 
@@ -17,6 +20,7 @@
 #include "Placement.h"
 #include "SummaryPanel.h"
 #include "WindTunnel.h"
+#include "Trim.h"
 #include "Wing.h"
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
@@ -137,6 +141,109 @@ bool WindTunnel(EditorController& controller, const std::string& settingsFile)
 }
 
 //======================================================================================================================
+/// Trims the aeroplane, then checks the result with the wind tunnel. Returns false if it couldn't.
+bool TrimTest(EditorController& controller, const std::string& settingsFile, float speed, const std::string& method)
+{
+    AeroDocument document;
+    std::string error;
+    if (!document.Open(settingsFile, error))
+    {
+        printf("%s: %s\n", settingsFile.c_str(), error.c_str());
+        return false;
+    }
+    AeroplaneSettings as;
+    as.LoadFromFile(settingsFile);
+    SilentLoadingScreen loadingScreen;
+    Aeroplane aeroplane(controller);
+    Vector3 launchPos(0, 0, 0);
+    bool built = false;
+    BuildAeroplaneFunction build = [&](const std::string& text) -> Aeroplane*
+    {
+        if (built)
+            aeroplane.Terminate();
+        aeroplane.Init(as, &launchPos, &loadingScreen, &text);
+        built = true;
+        return &aeroplane;
+    };
+    const XmlText& xml = document.GetAeroplane();
+    build(xml.GetText());
+
+    SummaryPanel summary;
+    SummaryPanel::Layout layout = summary.GetLayout(aeroplane);
+    TrimRequest request;
+    request.mSpeed = speed;
+    request.mArea = layout.mWingArea;
+    request.mChord = layout.mMeanChord;
+    if (method == "tail")
+    {
+        request.mMethod = TRIM_TAIL_INCIDENCE;
+        for (const SummaryPanel::Surface& surface : layout.mSurfaces)
+        {
+            // The horizontal surfaces behind the main wing, as the Trim panel picks them
+            if (!surface.mHorizontal || surface.mMainWing || surface.mFuselage || surface.mCentre.x > layout.mWingX)
+                continue;
+            for (int i = 0 ; i != xml.GetNumElements() ; ++i)
+            {
+                const std::string* name = xml.GetElement(i).GetAttribute("name");
+                if (xml.GetElement(i).mName == "Wing" && name && *name == surface.mName)
+                    request.mTail.push_back(i);
+            }
+        }
+    }
+    else
+    {
+        request.mMethod = method == "position" ? TRIM_BALLAST_POSITION : TRIM_BALLAST_MASS;
+        std::vector<int> ballast = FindBallastShapes(xml);
+        if (!ballast.empty())
+            request.mBallast = ballast[0];
+    }
+
+    TrimSolution solution = SolveTrim(xml, request, build);
+    printf("%s: trim at %.1f m/s by %s, %d tries\n", settingsFile.c_str(), speed, method.c_str(), solution.mIterations);
+    bool ok = solution.mFound;
+    if (!solution.mFound)
+    {
+        printf("  %s\n", solution.mProblem.c_str());
+    }
+    else
+    {
+        for (const TrimSolution::Change& change : solution.mChanges)
+        {
+            const std::string* name = xml.GetElement(change.mElement).GetAttribute("name");
+            printf("  %s %s: %s %.4f -> %.4f\n", xml.GetElement(change.mElement).mName.c_str(),
+                name ? name->c_str() : "", change.mAttribute.c_str(), change.mBefore, change.mAfter);
+        }
+        printf("  mass %.3f -> %.3f kg, centre of mass x %.4f -> %.4f m, trims at %.2f deg, L/D %.1f\n",
+            solution.mMassBefore, solution.mMassAfter, solution.mCoMBefore.x, solution.mCoMAfter.x, solution.mTrimAlpha,
+            solution.mLD);
+        if (solution.mHasStaticMargin)
+            printf("  static margin once trimmed %.1f%%\n", solution.mStaticMargin * 100.0f);
+
+        // Check with the wind tunnel
+        XmlText trimmed = xml;
+        ApplyTrim(trimmed, solution);
+        build(trimmed.GetText());
+        WindTunnelSettings settings;
+        settings.mAirspeed = speed;
+        settings.mArea = request.mArea;
+        settings.mChord = request.mChord;
+        settings.mMinAlpha = -6.0f;
+        settings.mMaxAlpha = 16.0f;
+        settings.mStep = 0.5f;
+        WindTunnelResult check = RunWindTunnel(aeroplane, settings);
+        if (check.mHasTrim)
+            printf("  wind tunnel: trims at %.2f deg, %.2f m/s\n", check.mTrimAlpha, check.mTrimSpeed);
+        else
+            printf("  wind tunnel: doesn't trim\n");
+        // A nearly neutral aeroplane can trim at more than one angle, so only expect a match if it's stable
+        bool nearlyNeutral = !solution.mHasStaticMargin || solution.mStaticMargin < 0.03f;
+        ok = nearlyNeutral || (check.mHasTrim && fabsf(check.mTrimSpeed - speed) < 0.05f * speed);
+    }
+    aeroplane.Terminate();
+    return ok;
+}
+
+//======================================================================================================================
 float RotationDifference(const Transform& a, const Transform& b)
 {
     return std::max(std::max((a.RowX() - b.RowX()).GetLength(), (a.RowY() - b.RowY()).GetLength()),
@@ -231,8 +338,14 @@ int main(int argc, char* argv[])
         return RunXmlTests();
     if (mode == "--problems")
         return ReportProblems();
+    const bool trim = mode == "--trim";
+    if (trim && argc != 5)
+    {
+        printf("Usage: AeroEditor --trim <aeroplane settings file> <speed> mass|position|tail\n");
+        return 1;
+    }
 
-    const bool fly = mode == "--fly" || mode == "--check-parts" || mode == "--wind-tunnel";
+    const bool fly = mode == "--fly" || mode == "--check-parts" || mode == "--wind-tunnel" || trim;
     const bool checkParts = mode == "--check-parts";
     const bool windTunnel = mode == "--wind-tunnel";
     std::vector<std::string> settingsFiles;
@@ -242,12 +355,14 @@ int main(int argc, char* argv[])
     std::string screenshotFile;
     bool setView = false;
     std::string theme;
+    float trimSpeed = 0.0f;
+    std::string trimMethod;
     float viewYaw = 0.0f, viewPitch = 0.0f;
     std::vector<std::pair<int, float>> controls;
     bool usageError = false;
     if (fly)
     {
-        for (int i = 2 ; i < argc ; ++i)
+        for (int i = 2 ; i < (trim ? 3 : argc) ; ++i)
             settingsFiles.push_back(argv[i]);
         if (checkParts && settingsFiles.empty())
         {
@@ -268,6 +383,11 @@ int main(int argc, char* argv[])
                 selectName = argv[++i];
             else if (arg == "--focus" && i + 1 < argc)
                 focusWindow = argv[++i];
+            else if (arg == "--find-trim" && i + 2 < argc)
+            {
+                trimSpeed = (float) atof(argv[++i]);
+                trimMethod = argv[++i];
+            }
             else if (arg == "--theme" && i + 1 < argc)
             {
                 theme = argv[++i];
@@ -299,6 +419,7 @@ int main(int argc, char* argv[])
                "             [--control <channel> <value>] [--screenshot <file.png>]\n"
                "  AeroEditor --fly <aeroplane settings file> [more files...]\n"
                "  AeroEditor --wind-tunnel <aeroplane settings file> [more files...]\n"
+               "  AeroEditor --trim <aeroplane settings file> <speed> mass|position|tail\n"
                "  AeroEditor --test\n"
                "  AeroEditor --problems\n"
                "Run it from the data directory. --screenshot saves a picture of the window and quits.\n");
@@ -370,6 +491,9 @@ int main(int argc, char* argv[])
                     if (setView)
                         app.SetTestView(viewYaw, viewPitch);
                     app.SetTestTheme(theme);
+                    if (trimSpeed > 0.0f)
+                        app.SetTestTrim(trimSpeed, trimMethod == "tail" ? TRIM_TAIL_INCIDENCE :
+                            (trimMethod == "position" ? TRIM_BALLAST_POSITION : TRIM_BALLAST_MASS));
                     for (const auto& control : controls)
                         app.SetTestControl(control.first, control.second);
                     result = app.Run(fileToOpen);
@@ -390,6 +514,11 @@ int main(int argc, char* argv[])
             {
                 if (checkParts)
                     failures += CheckParts(controller, file);
+                else if (trim)
+                {
+                    if (!TrimTest(controller, file, (float) atof(argv[3]), argv[4]))
+                        result = 1;
+                }
                 else if (windTunnel)
                 {
                     if (!WindTunnel(controller, file))

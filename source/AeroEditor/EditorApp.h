@@ -9,6 +9,7 @@
 #include "SummaryPanel.h"
 #include "ControlsPanel.h"
 #include "AnalysisPanel.h"
+#include "TrimPanel.h"
 #include "Theme.h"
 #include "Validation.h"
 #include "Placement.h"
@@ -41,6 +42,8 @@ public:
     /// Looks at the aeroplane from this direction, for screenshots
     /// Uses this theme, rather than the saved one, for screenshots
     void SetTestTheme(const std::string& name) {mTestTheme = name;}
+    /// Finds a trim once the file is open, for screenshots
+    void SetTestTrim(float speed, TrimMethod method) {mTrim.RequestFind(speed, method);}
     void SetTestView(float yaw, float pitch) {mTestSetView = true; mTestYaw = yaw; mTestPitch = pitch;}
     /// Sets a channel once the file is open, for screenshots
     void SetTestControl(int channel, float value) {mTestControls.push_back(std::make_pair(channel, value));}
@@ -88,6 +91,7 @@ private:
     void DrawSummary();
     void DrawControls();
     void DrawAnalysis();
+    void DrawTrim();
     void DrawProblems();
     void DrawOpenWindow();
     void DrawSaveAsPopup();
@@ -104,6 +108,9 @@ private:
     void UpdateWindowTitle();
     /// Builds the aeroplane again from the document, if it has changed
     void UpdateAeroplane();
+    /// (Re)builds the live aeroplane from the text of an Aeroplane.xml, with the document's settings. Returns null,
+    /// with a description in problem, if PicaSim couldn't read it.
+    Aeroplane* BuildAeroplane(const std::string& text, std::string& problem);
     /// Where the aeroplane is shown, above the ground
     Vector3 GetHoldPosition() const;
     /// Puts the aeroplane back where it's shown, level and still
@@ -130,6 +137,7 @@ private:
     SummaryPanel mSummary;
     ControlsPanel mControls;
     AnalysisPanel mAnalysis;
+    TrimPanel mTrim;
     EditorController mController;
     std::unique_ptr<Aeroplane> mAeroplane;
     unsigned     mBuiltChangeCount;
@@ -158,6 +166,7 @@ private:
     bool mShowSummary;
     bool mShowControls;
     bool mShowAnalysis;
+    bool mShowTrim;
     bool mShowHelp;
     bool mShowProblems;
     bool mDragging;

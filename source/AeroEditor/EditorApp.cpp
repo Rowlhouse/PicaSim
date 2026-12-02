@@ -35,6 +35,7 @@ const char* VIEW_WINDOW = "View";
 const char* SUMMARY_WINDOW = "Summary";
 const char* CONTROLS_WINDOW = "Controls";
 const char* ANALYSIS_WINDOW = "Analysis";
+const char* TRIM_WINDOW = "Trim";
 const char* PROBLEMS_WINDOW = "Problems";
 
 #define UNKNOWN_COLOUR (GetThemeColours().mWarning)
@@ -102,7 +103,7 @@ EditorApp::EditorApp(EditorHost& host)
     : mHost(host), mView(host, mKeys), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
       mShowOpenWindow(false), mOpenSaveAsPopup(false),
       mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false), mFocusDetailsTab(0),
-      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowAnalysis(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
+      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowControls(true), mShowAnalysis(true), mShowTrim(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
       mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
 {
     mFilter[0] = 0;
@@ -217,12 +218,22 @@ void EditorApp::UpdateAeroplane()
         return;
     }
 
+    bool firstBuild = !mAeroplane;
+    if (!BuildAeroplane(mDocument.GetAeroplane().GetText(), mBuildProblem))
+        return;
+    if (firstBuild)
+        mView.Focus(mAeroplane->GetTransform().GetTrans(), mAeroplane->GetPhysics()->getAABBRadius() * 2.0f, true);
+}
+
+//======================================================================================================================
+Aeroplane* EditorApp::BuildAeroplane(const std::string& text, std::string& problem)
+{
     // Check that PicaSim will be able to read it, as it would otherwise fall back to the default aeroplane
     TiXmlDocument aeroplaneDoc;
-    if (!ParseLikeFile(mDocument.GetAeroplane().GetText(), aeroplaneDoc))
+    if (!ParseLikeFile(text, aeroplaneDoc))
     {
-        mBuildProblem = std::string("PicaSim can't read the aeroplane file: ") + aeroplaneDoc.ErrorDesc();
-        return;
+        problem = std::string("PicaSim can't read the aeroplane file: ") + aeroplaneDoc.ErrorDesc();
+        return nullptr;
     }
 
     AeroplaneSettings as;
@@ -234,7 +245,6 @@ void EditorApp::UpdateAeroplane()
     }
     as.mName = mDocument.GetAeroplaneName();
 
-    bool firstBuild = !mAeroplane;
     if (mAeroplane)
         mAeroplane->Terminate();
     else
@@ -242,12 +252,10 @@ void EditorApp::UpdateAeroplane()
 
     SilentLoadingScreen loadingScreen;
     Vector3 position = GetHoldPosition();
-    mAeroplane->Init(as, &position, &loadingScreen, &mDocument.GetAeroplane().GetText());
+    mAeroplane->Init(as, &position, &loadingScreen, &text);
     HoldAeroplane();
-    mBuildProblem.clear();
-
-    if (firstBuild)
-        mView.Focus(mAeroplane->GetTransform().GetTrans(), mAeroplane->GetPhysics()->getAABBRadius() * 2.0f, true);
+    problem.clear();
+    return mAeroplane.get();
 }
 
 //======================================================================================================================
@@ -429,6 +437,7 @@ void EditorApp::Frame()
     DrawSummary();
     DrawControls();
     DrawAnalysis();
+    DrawTrim();
     DrawProblems();
     DrawHelp();
     DrawOpenWindow();
@@ -502,6 +511,7 @@ void EditorApp::SetUpDefaultLayout(unsigned dockspaceID, bool force)
     ImGui::DockBuilderDockWindow(OUTLINE_WINDOW, leftTop);
     ImGui::DockBuilderDockWindow(PROBLEMS_WINDOW, leftBottom);
     ImGui::DockBuilderDockWindow(VIEW_WINDOW, centreTop);
+    ImGui::DockBuilderDockWindow(TRIM_WINDOW, centreBottom);
     ImGui::DockBuilderDockWindow(ANALYSIS_WINDOW, centreBottom);
     ImGui::DockBuilderDockWindow(SUMMARY_WINDOW, rightTop);
     ImGui::DockBuilderDockWindow(CONTROLS_WINDOW, rightTop);
@@ -533,7 +543,8 @@ void EditorApp::DockNewWindows()
         {OUTLINE_WINDOW,  {PROBLEMS_WINDOW, nullptr, nullptr}},
         {PROBLEMS_WINDOW, {OUTLINE_WINDOW, HELP_WINDOW, nullptr}},
         {VIEW_WINDOW,     {ANALYSIS_WINDOW, nullptr, nullptr}},
-        {ANALYSIS_WINDOW, {VIEW_WINDOW, nullptr, nullptr}},
+        {ANALYSIS_WINDOW, {TRIM_WINDOW, VIEW_WINDOW, nullptr}},
+        {TRIM_WINDOW,     {ANALYSIS_WINDOW, VIEW_WINDOW, nullptr}},
         {SUMMARY_WINDOW,  {DETAILS_WINDOW, CONTROLS_WINDOW, HELP_WINDOW}},
         {CONTROLS_WINDOW, {DETAILS_WINDOW, SUMMARY_WINDOW, HELP_WINDOW}},
         {DETAILS_WINDOW,  {SUMMARY_WINDOW, CONTROLS_WINDOW, HELP_WINDOW}},
@@ -702,13 +713,14 @@ void EditorApp::DrawMenuBar()
         ImGui::MenuItem(SUMMARY_WINDOW, nullptr, &mShowSummary);
         ImGui::MenuItem(CONTROLS_WINDOW, nullptr, &mShowControls);
         ImGui::MenuItem(ANALYSIS_WINDOW, nullptr, &mShowAnalysis);
+        ImGui::MenuItem(TRIM_WINDOW, nullptr, &mShowTrim);
         ImGui::MenuItem(HELP_WINDOW, nullptr, &mShowHelp);
         ImGui::MenuItem(PROBLEMS_WINDOW, nullptr, &mShowProblems);
         ImGui::Separator();
         if (ImGui::MenuItem("Reset to the Default Layout"))
         {
             mResetLayout = true;
-            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowAnalysis = mShowHelp = mShowProblems = true;
+            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowControls = mShowAnalysis = mShowTrim = mShowHelp = mShowProblems = true;
         }
         ImGui::SetItemTooltip("Shows every panel and puts each back in its usual place");
         ImGui::EndMenu();
@@ -1311,6 +1323,29 @@ void EditorApp::DrawAnalysis()
 }
 
 //======================================================================================================================
+void EditorApp::DrawTrim()
+{
+    if (!mShowTrim)
+        return;
+    SetDefaultWindowSize();
+    if (ImGui::Begin(TRIM_WINDOW, &mShowTrim))
+    {
+        BuildAeroplaneFunction build = [this](const std::string& text) -> Aeroplane*
+        {
+            std::string problem;
+            return BuildAeroplane(text, problem);
+        };
+        // Finding a trim rebuilds the aeroplane from trial versions, so build it from the document again afterwards
+        if (mTrim.Draw(mDocument, mAeroplane.get(), mSummary, mController, build, mSelected))
+        {
+            mBuiltChangeCount = mDocument.GetChangeCount() + 1;
+            UpdateAeroplane();
+        }
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
 void EditorApp::DrawProblems()
 {
     if (mProblemsChangeCount != mDocument.GetChangeCount())
@@ -1507,6 +1542,7 @@ void EditorApp::OpenFile(const std::string& path)
         mSelected = -1;
         ControlsPanel::CentreAll(mController);
         mAnalysis.Reset();
+        mTrim.Reset();
         mShowOpenWindow = false;
     }
     else

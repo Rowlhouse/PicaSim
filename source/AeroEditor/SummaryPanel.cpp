@@ -37,6 +37,29 @@ void Row(const char* label, const char* format, ...)
 }
 
 //======================================================================================================================
+std::string SummaryPanel::DescribeCentreOfMass(const Vector3& com)
+{
+    // Without tiny values showing as -0.000
+    auto tidy = [](float v) {return fabsf(v) < 0.0005f ? 0.0f : v;};
+    char text[128];
+    snprintf(text, sizeof(text), "x %.3f  y %.3f  z %.3f m", tidy(com.x), tidy(com.y), tidy(com.z));
+    return text;
+}
+
+//======================================================================================================================
+std::string SummaryPanel::DescribeCentreOfMassFromWing(float comX, float wingX, float meanChord)
+{
+    float behind = wingX - comX;
+    char text[128];
+    if (fabsf(behind) < 0.0005f)
+        snprintf(text, sizeof(text), "at the wing's centre");
+    else
+        snprintf(text, sizeof(text), "%.3f m (%.0f%% of the mean chord) %s the wing's centre", fabsf(behind),
+            meanChord > 0.0f ? 100.0f * fabsf(behind) / meanChord : 0.0f, behind > 0.0f ? "behind" : "ahead of");
+    return text;
+}
+
+//======================================================================================================================
 SummaryPanel::Layout SummaryPanel::GetLayout(const Aeroplane& aeroplane) const
 {
     const AeroplanePhysics& physics = *aeroplane.GetPhysics();
@@ -159,7 +182,7 @@ void SummaryPanel::Draw(const Aeroplane* aeroplane)
     if (ImGui::BeginTable("mass", 2, flags))
     {
         Row("Mass", "%.3f kg", mass);
-        Row("Centre of mass", "x %.3f  y %.3f  z %.3f m", com.x, com.y, com.z);
+        Row("Centre of mass", "%s", DescribeCentreOfMass(com).c_str());
         Row("Inertia", "%.4f  %.4f  %.4f kg m\xc2\xb2", inertia.x, inertia.y, inertia.z);
         ImGui::SetItemTooltip("Moments of inertia about the principal axes through the centre of mass, which are "
             "usually close to the aeroplane's x, y and z axes");
@@ -192,8 +215,7 @@ void SummaryPanel::Draw(const Aeroplane* aeroplane)
         Row("Mean chord", "%.3f m", meanChord);
         Row("Aspect ratio", "%.1f", meanChord > 0.0f ? span / meanChord : 0.0f);
         Row("Wing loading", "%.2f kg/m\xc2\xb2 (%.1f g/dm\xc2\xb2)", mass / wingArea, mass * 10.0f / wingArea);
-        Row("Centre of mass", "%.3f m (%.0f%% of the mean chord) behind the wing's centre", wingX - com.x,
-            meanChord > 0.0f ? 100.0f * (wingX - com.x) / meanChord : 0.0f);
+        Row("Centre of mass", "%s", DescribeCentreOfMassFromWing(com.x, wingX, meanChord).c_str());
         ImGui::SetItemTooltip("Measured from the area-weighted middle of the main wing's chord");
         if (tailArea > 0.0f && meanChord > 0.0f)
         {

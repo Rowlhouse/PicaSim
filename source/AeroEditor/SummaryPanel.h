@@ -47,6 +47,10 @@ public:
     };
     Layout GetLayout(const Aeroplane& aeroplane) const;
 
+    /// The centre of mass as the panel shows it: its position, and where it is relative to the main wing's centre
+    static std::string DescribeCentreOfMass(const Vector3& com);
+    static std::string DescribeCentreOfMassFromWing(float comX, float wingX, float meanChord);
+
 private:
     /// Which surfaces the user has said are, or aren't, part of the main wing, by name. Surfaces not in here use a
     /// guess.
