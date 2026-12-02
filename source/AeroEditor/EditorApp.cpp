@@ -2,6 +2,7 @@
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
 #include "Environment.h"
+#include "Parts.h"
 
 #include "Platform.h"
 #include "../Platform/Window.h"
@@ -11,6 +12,7 @@
 #include "imgui_internal.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl2.h"
+#include "ImGuizmo.h"
 
 #include "tinyxml.h"
 #include "stb_image_write.h"
@@ -26,6 +28,8 @@ const char* OUTLINE_WINDOW = "Outline";
 const char* DETAILS_WINDOW = "Details";
 const char* HELP_WINDOW = "Help";
 const char* VIEW_WINDOW = "View";
+const char* SUMMARY_WINDOW = "Summary";
+const char* PROBLEMS_WINDOW = "Problems";
 
 const ImVec4 UNKNOWN_COLOUR(1.0f, 0.65f, 0.3f, 1.0f);
 const ImVec4 NOT_USED_COLOUR(0.6f, 0.6f, 0.6f, 1.0f);
@@ -91,7 +95,8 @@ public:
 EditorApp::EditorApp(EditorHost& host)
     : mHost(host), mView(host), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
       mShowOpenWindow(false), mOpenSaveAsPopup(false),
-      mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mPendingAction(PENDING_NONE),
+      mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false),
+      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowHelp(true), mShowProblems(true), mDragging(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
       mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
 {
     mFilter[0] = 0;
@@ -122,6 +127,52 @@ void EditorApp::HoldAeroplane()
     tm.SetIdentity();
     tm.SetTrans(GetHoldPosition());
     mAeroplane->SetTransform(tm, Vector3(0, 0, 0), Vector3(0, 0, 0));
+}
+
+//======================================================================================================================
+void EditorApp::PrepareGizmo(GizmoTarget& gizmo) const
+{
+    if (mSelected < 0 || !mAeroplane)
+        return;
+    const XmlText& xml = mDocument.GetAeroplane();
+    const ElementHelp* help = mHelp.GetElement(xml.GetElement(mSelected).mName);
+    if (!help || !help->GetSetting("positionX"))
+        return;
+
+    Vector3 position(GetEffectiveFloat(xml, mSelected, "positionX", 0.0f),
+                     GetEffectiveFloat(xml, mSelected, "positionY", 0.0f),
+                     GetEffectiveFloat(xml, mSelected, "positionZ", 0.0f));
+    float scale = mAeroplane->GetAeroplaneSettings().mSizeScale;
+    gizmo.mEnabled = true;
+    gizmo.mTM = mAeroplane->GetTransform();
+    gizmo.mTM.t = mAeroplane->GetTransform().TransformVec(position * scale);
+}
+
+//======================================================================================================================
+void EditorApp::ApplyGizmo(const GizmoTarget& gizmo)
+{
+    if (gizmo.mStarted && !mDragging)
+    {
+        mDocument.BeginEdit();
+        mDragging = true;
+    }
+    if (gizmo.mChanged && mDragging && mSelected >= 0 && mAeroplane)
+    {
+        const Transform& tm = mAeroplane->GetTransform();
+        float scale = mAeroplane->GetAeroplaneSettings().mSizeScale;
+        Vector3 position = tm.TransposeRotateVec(gizmo.mTM.t - tm.t) / scale;
+        XmlText& xml = mDocument.GetAeroplane();
+        bool changed = SetEffectiveFloat(xml, mSelected, "positionX", position.x);
+        changed = SetEffectiveFloat(xml, mSelected, "positionY", position.y) || changed;
+        changed = SetEffectiveFloat(xml, mSelected, "positionZ", position.z) || changed;
+        if (changed)
+            mDocument.MarkChanged();
+    }
+    if (gizmo.mEnded && mDragging)
+    {
+        mDocument.EndEdit();
+        mDragging = false;
+    }
 }
 
 //======================================================================================================================
@@ -236,6 +287,15 @@ void EditorApp::InitImGui()
     ImGui_ImplOpenGL3_Init("#version 130");
 #endif
 
+    ImGuiSettingsHandler handler;
+    handler.TypeName = "AeroEditor";
+    handler.TypeHash = ImHashStr("AeroEditor");
+    handler.ReadOpenFn = SettingsReadOpen;
+    handler.ReadLineFn = SettingsReadLine;
+    handler.WriteAllFn = SettingsWriteAll;
+    handler.UserData = this;
+    ImGui::AddSettingsHandler(&handler);
+
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 2.0f;
@@ -247,6 +307,33 @@ void EditorApp::InitImGui()
     if (!io.Fonts->AddFontFromFileTTF("Fonts/FontRegular.ttf", 16.0f * scale))
         io.Fonts->AddFontDefault();
     style.ScaleAllSizes(scale);
+}
+
+//======================================================================================================================
+void* EditorApp::SettingsReadOpen(ImGuiContext*, ImGuiSettingsHandler* handler, const char*)
+{
+    return handler->UserData;
+}
+
+//======================================================================================================================
+void EditorApp::SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line)
+{
+    EditorApp* app = (EditorApp*) entry;
+    int value;
+    if (sscanf(line, "AllowSavingSuppliedAeroplanes=%d", &value) == 1)
+        app->mAllowSavingSuppliedAeroplanes = value != 0;
+    else
+        app->mView.ReadSetting(line);
+}
+
+//======================================================================================================================
+void EditorApp::SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer)
+{
+    EditorApp* app = (EditorApp*) handler->UserData;
+    buffer->appendf("[%s][Options]\n", handler->TypeName);
+    buffer->appendf("AllowSavingSuppliedAeroplanes=%d\n", app->mAllowSavingSuppliedAeroplanes ? 1 : 0);
+    app->mView.WriteSettings(*buffer);
+    buffer->append("\n");
 }
 
 //======================================================================================================================
@@ -263,6 +350,7 @@ void EditorApp::Frame()
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
+    ImGuizmo::BeginFrame();
 
     // The selection can go out of range after undo, or edits elsewhere
     if (mSelected >= mDocument.GetAeroplane().GetNumElements())
@@ -272,10 +360,11 @@ void EditorApp::Frame()
     DrawMenuBar();
 
     ImGuiID dockspaceID = ImGui::DockSpaceOverViewport();
-    if (!mLayoutDone)
+    if (!mLayoutDone || mResetLayout)
     {
-        SetUpDefaultLayout(dockspaceID);
+        SetUpDefaultLayout(dockspaceID, mResetLayout);
         mLayoutDone = true;
+        mResetLayout = false;
     }
 
     UpdateAeroplane();
@@ -292,12 +381,17 @@ void EditorApp::Frame()
     DrawOutline();
     DrawDetails();
     DrawView();
+    DrawSummary();
+    DrawProblems();
     DrawHelp();
     DrawOpenWindow();
     DrawSaveAsPopup();
     DrawUnsavedPopup();
     DrawMessagePopup();
     UpdateWindowTitle();
+
+    if (!mTestFocusWindow.empty() && mFrameCount == 5)
+        ImGui::SetWindowFocus(mTestFocusWindow.c_str());
 
     ImGui::Render();
     int width, height;
@@ -321,18 +415,20 @@ void EditorApp::Frame()
 }
 
 //======================================================================================================================
-void EditorApp::SetTestOptions(const std::string& selectName, const std::string& screenshotFile)
+void EditorApp::SetTestOptions(const std::string& selectName, const std::string& focusWindow,
+                               const std::string& screenshotFile)
 {
     mTestSelectName = selectName;
+    mTestFocusWindow = focusWindow;
     mTestScreenshotFile = screenshotFile;
 }
 
 //======================================================================================================================
-void EditorApp::SetUpDefaultLayout(unsigned dockspaceID)
+void EditorApp::SetUpDefaultLayout(unsigned dockspaceID, bool force)
 {
-    // Only when there's no saved layout
+    // Only when there's no saved layout, unless asked
     ImGuiDockNode* node = ImGui::DockBuilderGetNode(dockspaceID);
-    if (node && node->IsSplitNode())
+    if (!force && node && node->IsSplitNode())
         return;
 
     ImGui::DockBuilderRemoveNode(dockspaceID);
@@ -346,6 +442,8 @@ void EditorApp::SetUpDefaultLayout(unsigned dockspaceID)
     ImGui::DockBuilderDockWindow(VIEW_WINDOW, centre);
     ImGui::DockBuilderDockWindow(DETAILS_WINDOW, right);
     ImGui::DockBuilderDockWindow(HELP_WINDOW, bottom);
+    ImGui::DockBuilderDockWindow(SUMMARY_WINDOW, bottom);
+    ImGui::DockBuilderDockWindow(PROBLEMS_WINDOW, bottom);
     ImGui::DockBuilderFinish(dockspaceID);
 }
 
@@ -403,6 +501,23 @@ void EditorApp::DrawMenuBar()
         ImGui::EndMenu();
     }
 
+    if (ImGui::BeginMenu("View"))
+    {
+        ImGui::MenuItem(OUTLINE_WINDOW, nullptr, &mShowOutline);
+        ImGui::MenuItem(DETAILS_WINDOW, nullptr, &mShowDetails);
+        ImGui::MenuItem(VIEW_WINDOW, nullptr, &mShowView);
+        ImGui::MenuItem(SUMMARY_WINDOW, nullptr, &mShowSummary);
+        ImGui::MenuItem(HELP_WINDOW, nullptr, &mShowHelp);
+        ImGui::MenuItem(PROBLEMS_WINDOW, nullptr, &mShowProblems);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset Layout"))
+        {
+            mResetLayout = true;
+            mShowOutline = mShowDetails = mShowView = mShowSummary = mShowHelp = mShowProblems = true;
+        }
+        ImGui::EndMenu();
+    }
+
     if (ImGui::BeginMenu("Options"))
     {
         ImGui::MenuItem("Allow saving supplied aeroplanes", nullptr, &mAllowSavingSuppliedAeroplanes);
@@ -432,7 +547,9 @@ std::string EditorApp::GetLabel(int element) const
 //======================================================================================================================
 void EditorApp::DrawOutline()
 {
-    if (ImGui::Begin(OUTLINE_WINDOW))
+    if (!mShowOutline)
+        return;
+    if (ImGui::Begin(OUTLINE_WINDOW, &mShowOutline))
     {
         if (!mDocument.IsOpen())
         {
@@ -590,7 +707,9 @@ std::string EditorApp::MakeUniqueName(const std::string& elementName, const std:
 //======================================================================================================================
 void EditorApp::DrawDetails()
 {
-    if (!ImGui::Begin(DETAILS_WINDOW) || !mDocument.IsOpen())
+    if (!mShowDetails)
+        return;
+    if (!ImGui::Begin(DETAILS_WINDOW, &mShowDetails) || !mDocument.IsOpen())
     {
         if (!mDocument.IsOpen())
             ImGui::TextDisabled("Nothing open");
@@ -688,6 +807,90 @@ void EditorApp::DrawDetails()
         }
     }
 
+    // Settings that come from the element this one copies
+    const std::string* copy = element.GetAttribute("copy");
+    int source = -1;
+    if (copy && !copy->empty())
+    {
+        for (int i = 0 ; i != xml.GetNumElements() && source < 0 ; ++i)
+        {
+            const std::string* name = xml.GetElement(i).GetAttribute("name");
+            if (i != mSelected && xml.GetElement(i).mName == element.mName && name && *name == *copy)
+                source = i;
+        }
+    }
+    if (source >= 0)
+    {
+        bool mirrored = element.mName == "Wing" && element.GetAttribute("mirror") &&
+            (*element.GetAttribute("mirror") == "1" || *element.GetAttribute("mirror") == "true");
+        ImGui::Spacing();
+        ImGui::SeparatorText(("From " + *copy + (mirrored ? ", mirrored" : "")).c_str());
+        const XmlText::Element sourceElement = xml.GetElement(source);
+        if (ImGui::BeginTable("inherited", 3, tableFlags))
+        {
+            ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+            ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+            std::string toOverride;
+            for (size_t i = 0 ; i != sourceElement.mAttributes.size() ; ++i)
+            {
+                const XmlText::Attribute& attribute = sourceElement.mAttributes[i];
+                if (attribute.mName == "name" || element.FindAttribute(attribute.mName) >= 0)
+                    continue;
+                const SettingHelp* help = elementHelp ? elementHelp->GetSetting(attribute.mName) : nullptr;
+                ImGui::PushID((int) i);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(NOT_USED_COLOUR, "%s", attribute.mName.c_str());
+                if (ImGui::IsItemHovered())
+                {
+                    mHelpSetting = help;
+                    mHelpAttribute = attribute.mName;
+                }
+                HelpTooltip(help);
+
+                // Show the value as this element uses it, which mirroring may flip
+                bool flipped;
+                GetValueSource(xml, mSelected, attribute.mName, flipped);
+                std::string value = attribute.mValue;
+                if (flipped)
+                    value = FormatNumber(-(float) atof(value.c_str()));
+                ImGui::TableNextColumn();
+                char buffer[1024];
+                strncpy(buffer, value.c_str(), sizeof(buffer) - 1);
+                buffer[sizeof(buffer) - 1] = 0;
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::InputText("##value", buffer, sizeof(buffer));
+                ImGui::SetItemTooltip("Changing this changes %s too", copy->c_str());
+                if (ImGui::IsItemDeactivatedAfterEdit())
+                {
+                    mDocument.BeginEdit();
+                    if (flipped)
+                        SetEffectiveFloat(xml, mSelected, attribute.mName, (float) atof(buffer));
+                    else
+                        xml.SetAttribute(source, attribute.mName, buffer);
+                    mDocument.EndEdit();
+                }
+                ImGui::TableNextColumn();
+                if (ImGui::SmallButton("Override"))
+                    toOverride = attribute.mName;
+                ImGui::SetItemTooltip("Give this element its own value, so changing it doesn't change %s", copy->c_str());
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+            if (!toOverride.empty())
+            {
+                // Store the raw value, as mirroring applies to this element's own values too
+                const std::string* raw = xml.GetElement(source).GetAttribute(toOverride);
+                std::string value = raw ? *raw : "";
+                mDocument.BeginEdit();
+                xml.SetAttribute(mSelected, toOverride, value);
+                mDocument.EndEdit();
+            }
+        }
+    }
+
     // Settings that could be added
     if (elementHelp)
     {
@@ -728,7 +931,9 @@ void EditorApp::DrawDetails()
 //======================================================================================================================
 void EditorApp::DrawHelp()
 {
-    if (ImGui::Begin(HELP_WINDOW))
+    if (!mShowHelp)
+        return;
+    if (ImGui::Begin(HELP_WINDOW, &mShowHelp))
     {
         const ElementHelp* elementHelp = nullptr;
         if (mDocument.IsOpen() && mSelected >= 0)
@@ -770,7 +975,12 @@ void EditorApp::DrawHelp()
 void EditorApp::DrawView()
 {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4, 4));
-    bool visible = ImGui::Begin(VIEW_WINDOW);
+    if (!mShowView)
+    {
+        ImGui::PopStyleVar();
+        return;
+    }
+    bool visible = ImGui::Begin(VIEW_WINDOW, &mShowView);
     ImGui::PopStyleVar();
     if (visible)
     {
@@ -780,12 +990,66 @@ void EditorApp::DrawView()
         {
             float size = mAeroplane->GetPhysics()->getAABBRadius() * 2.0f;
             float airflowSpeed = std::max(mAeroplane->GetAeroplaneSettings().mLaunchSpeed, 8.0f);
-            if (mView.Draw(mAeroplane->GetTransform().GetTrans(), size, airflowSpeed))
+            std::vector<PartBox> parts = CollectParts(*mAeroplane, mDocument.GetAeroplane());
+            int clicked = -2;
+            GizmoTarget gizmo;
+            PrepareGizmo(gizmo);
+            if (mView.Draw(mAeroplane->GetTransform().GetTrans(), size, airflowSpeed, parts, mSelected, clicked,
+                gizmo))
                 mBuiltChangeCount = mDocument.GetChangeCount() - 1;
+            ApplyGizmo(gizmo);
+            if (clicked != -2 && !mDragging)
+                mSelected = clicked;
         }
         else
         {
             ImGui::TextDisabled("Nothing open");
+        }
+    }
+    ImGui::End();
+}
+
+//======================================================================================================================
+void EditorApp::DrawSummary()
+{
+    if (!mShowSummary)
+        return;
+    if (ImGui::Begin(SUMMARY_WINDOW, &mShowSummary))
+        mSummary.Draw(mAeroplane.get());
+    ImGui::End();
+}
+
+//======================================================================================================================
+void EditorApp::DrawProblems()
+{
+    if (mProblemsChangeCount != mDocument.GetChangeCount())
+    {
+        mProblemsChangeCount = mDocument.GetChangeCount();
+        mProblems.clear();
+        if (mDocument.IsOpen())
+            mProblems = FindProblems(mDocument.GetAeroplane(), mHelp);
+    }
+    if (!mShowProblems)
+        return;
+
+    // The count is in the title, but the window keeps the same identity
+    std::string title = std::string(PROBLEMS_WINDOW) + (mProblems.empty() ? "" :
+        " (" + std::to_string(mProblems.size()) + ")") + "###" + PROBLEMS_WINDOW;
+    if (ImGui::Begin(title.c_str(), &mShowProblems))
+    {
+        if (!mDocument.IsOpen())
+            ImGui::TextDisabled("Nothing open");
+        else if (mProblems.empty())
+            ImGui::TextDisabled("No problems found");
+        for (size_t i = 0 ; i != mProblems.size() ; ++i)
+        {
+            const Problem& problem = mProblems[i];
+            ImGui::PushID((int) i);
+            std::string label = (problem.mElement >= 0 ? GetLabel(problem.mElement) + ": " : std::string()) +
+                problem.mMessage;
+            if (ImGui::Selectable(label.c_str(), problem.mElement == mSelected && problem.mElement >= 0))
+                mSelected = problem.mElement;
+            ImGui::PopID();
         }
     }
     ImGui::End();

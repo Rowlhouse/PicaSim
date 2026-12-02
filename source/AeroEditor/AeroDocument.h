@@ -61,6 +61,9 @@ public:
     /// Goes up whenever the contents change, so that views know to update
     unsigned GetChangeCount() const {return mChangeCount;}
 
+    /// Lets views update during a long edit, such as dragging a part, before EndEdit
+    void MarkChanged() {++mChangeCount;}
+
     /// The path the game would use for a file in the data directory, or in the user directory for UserData and
     /// UserSettings
     static std::string ResolvePath(const std::string& path);

@@ -93,6 +93,8 @@ public:
     const Engine* GetEngine(const std::string& name) const;
 
     const Engines& GetEngines() const {return mEngines;}
+    const Wings& GetWings() const {return mWings;}
+    const Fuselages& GetFuselages() const {return mFuselages;}
 
     /// Gets the named wing, if it exists
     const Wing* GetWing(const std::string& name) const;

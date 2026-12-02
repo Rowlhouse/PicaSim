@@ -5,6 +5,9 @@
 #include "AeroHelp.h"
 #include "EditorHost.h"
 #include "EditorView.h"
+#include "SummaryPanel.h"
+#include "Validation.h"
+#include "Placement.h"
 
 #include <map>
 #include <memory>
@@ -12,6 +15,9 @@
 #include <vector>
 
 struct SettingHelp;
+struct ImGuiContext;
+struct ImGuiSettingsHandler;
+struct ImGuiTextBuffer;
 struct ElementHelp;
 class Aeroplane;
 
@@ -28,7 +34,8 @@ public:
 
     /// For checking the editor: selects the element with this name (or element type) once the file is open, and
     /// saves a picture of the window to screenshotFile after a few frames, then quits.
-    void SetTestOptions(const std::string& selectName, const std::string& screenshotFile);
+    void SetTestOptions(const std::string& selectName, const std::string& focusWindow,
+                        const std::string& screenshotFile);
 
 private:
     struct AeroplaneEntry
@@ -48,10 +55,14 @@ private:
     };
 
     void InitImGui();
+    // Keeps the options in AeroEditor.ini, with ImGui's layout
+    static void* SettingsReadOpen(ImGuiContext*, ImGuiSettingsHandler* handler, const char* name);
+    static void SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler* handler, void* entry, const char* line);
+    static void SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer);
     void ShutdownImGui();
 
     void Frame();
-    void SetUpDefaultLayout(unsigned dockspaceID);
+    void SetUpDefaultLayout(unsigned dockspaceID, bool force);
     void HandleShortcuts();
     void DrawMenuBar();
     void DrawOutline();
@@ -60,6 +71,8 @@ private:
     void DrawDetails();
     void DrawHelp();
     void DrawView();
+    void DrawSummary();
+    void DrawProblems();
     void DrawOpenWindow();
     void DrawSaveAsPopup();
     void DrawUnsavedPopup();
@@ -79,6 +92,10 @@ private:
     Vector3 GetHoldPosition() const;
     /// Puts the aeroplane back where it's shown, level and still
     void HoldAeroplane();
+    /// Sets up the manipulator for the selected element, if it has a position that can be moved
+    void PrepareGizmo(GizmoTarget& gizmo) const;
+    /// Makes the changes from dragging the manipulator
+    void ApplyGizmo(const GizmoTarget& gizmo);
 
     /// The kinds of element that can go inside an element with this name, from the reference
     std::vector<std::string> GetChildTypes(const std::string& parentName) const;
@@ -87,10 +104,13 @@ private:
 
     EditorHost&  mHost;
     EditorView   mView;
+    SummaryPanel mSummary;
     EditorController mController;
     std::unique_ptr<Aeroplane> mAeroplane;
     unsigned     mBuiltChangeCount;
     std::string  mBuildProblem;
+    std::vector<Problem> mProblems;
+    unsigned     mProblemsChangeCount;
     AeroDocument mDocument;
     AeroHelp     mHelp;
     int          mSelected;
@@ -102,6 +122,14 @@ private:
     bool mOpenSaveAsPopup;
     bool mAllowSavingSuppliedAeroplanes;
     bool mLayoutDone;
+    bool mResetLayout;
+    bool mShowOutline;
+    bool mShowDetails;
+    bool mShowView;
+    bool mShowSummary;
+    bool mShowHelp;
+    bool mShowProblems;
+    bool mDragging;
     PendingAction mPendingAction;
     std::string   mPendingPath;
     PendingAction mAfterSaveAction;
@@ -117,6 +145,7 @@ private:
     std::string mLastTitle;
 
     std::string mTestSelectName;
+    std::string mTestFocusWindow;
     std::string mTestScreenshotFile;
     int         mFrameCount;
 };

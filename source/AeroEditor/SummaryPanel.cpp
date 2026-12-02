@@ -1,0 +1,229 @@
+#include "SummaryPanel.h"
+
+#include "Aeroplane.h"
+#include "AeroplanePhysics.h"
+#include "Wing.h"
+
+#include "imgui.h"
+
+#include <algorithm>
+#include <cstdarg>
+#include <cctype>
+#include <cmath>
+#include <vector>
+
+namespace
+{
+//======================================================================================================================
+struct Surface
+{
+    std::string mName;
+    Vector3 mCentre;      ///< In the aeroplane's axes
+    Vector3 mEnd0, mEnd1; ///< The two ends of the span
+    float mArea;
+    float mChord;
+    bool mHorizontal;
+    bool mVertical;
+    bool mFuselage;       ///< Named as part of the fuselage, such as FuselageVertical
+    bool mMainWing;
+};
+
+//======================================================================================================================
+bool ContainsIgnoringCase(const std::string& s, const char* part)
+{
+    std::string lower = s;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {return (char) tolower(c);});
+    return lower.find(part) != std::string::npos;
+}
+
+//======================================================================================================================
+void Row(const char* label, const char* format, ...)
+{
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(label);
+    ImGui::TableNextColumn();
+    va_list args;
+    va_start(args, format);
+    ImGui::TextV(format, args);
+    va_end(args);
+}
+}
+
+//======================================================================================================================
+void SummaryPanel::Draw(const Aeroplane* aeroplane)
+{
+    if (!aeroplane || !aeroplane->GetPhysics())
+    {
+        ImGui::TextDisabled("Nothing open");
+        return;
+    }
+    const AeroplanePhysics& physics = *aeroplane->GetPhysics();
+    const Transform& tm = physics.GetTransform();
+    const Vector3 com = tm.TransposeRotateVec(physics.GetCoMTransform().GetTrans() - tm.GetTrans());
+    const float mass = physics.GetMass();
+    const Vector3 inertia = physics.GetInertiaLocal();
+    Vector3 aabbMin, aabbMax;
+    physics.getLocalAABB(aabbMin, aabbMax);
+    const Vector3 size = aabbMax - aabbMin;
+
+    // The lifting surfaces, in the aeroplane's axes
+    std::vector<Surface> surfaces;
+    for (const Wing* wing : physics.GetWings())
+    {
+        const Transform& w = wing->GetTMLocal();
+        const Vector3& e = wing->GetExtents();
+        Surface s;
+        s.mName = wing->GetName();
+        s.mCentre = w.GetTrans();
+        s.mEnd0 = w.GetTrans() - w.RowY() * (e.y * 0.5f);
+        s.mEnd1 = w.GetTrans() + w.RowY() * (e.y * 0.5f);
+        s.mArea = fabsf(e.x * e.y);
+        s.mChord = fabsf(e.x);
+        s.mHorizontal = fabsf(w.RowZ().z) > 0.7f;
+        s.mVertical = fabsf(w.RowZ().y) > 0.7f;
+        s.mFuselage = ContainsIgnoringCase(s.mName, "fuselage");
+        s.mMainWing = false;
+        surfaces.push_back(s);
+    }
+
+    // Guess the main wing: the largest horizontal surface, and the others level with it
+    const Surface* largest = nullptr;
+    for (const Surface& s : surfaces)
+    {
+        if (s.mHorizontal && !s.mFuselage && (!largest || s.mArea > largest->mArea))
+            largest = &s;
+    }
+    for (Surface& s : surfaces)
+    {
+        auto choice = mMainWingChoices.find(s.mName);
+        if (choice != mMainWingChoices.end())
+            s.mMainWing = choice->second;
+        else
+            s.mMainWing = largest && s.mHorizontal && !s.mFuselage &&
+                fabsf(s.mCentre.x - largest->mCentre.x) < std::max(largest->mChord, s.mChord) * 0.75f;
+    }
+
+    // Main wing, tailplane and fin
+    float wingArea = 0.0f, wingMinY = 0.0f, wingMaxY = 0.0f, wingX = 0.0f;
+    float tailArea = 0.0f, tailX = 0.0f, finArea = 0.0f, finX = 0.0f;
+    bool anyWing = false;
+    for (const Surface& s : surfaces)
+    {
+        if (s.mMainWing)
+        {
+            if (!anyWing)
+            {
+                wingMinY = wingMaxY = s.mEnd0.y;
+                anyWing = true;
+            }
+            wingMinY = std::min(wingMinY, std::min(s.mEnd0.y, s.mEnd1.y));
+            wingMaxY = std::max(wingMaxY, std::max(s.mEnd0.y, s.mEnd1.y));
+            wingArea += s.mArea;
+            wingX += s.mArea * s.mCentre.x;
+        }
+        else if (!s.mFuselage && s.mCentre.x < com.x)
+        {
+            if (s.mHorizontal)
+            {
+                tailArea += s.mArea;
+                tailX += s.mArea * s.mCentre.x;
+            }
+            else if (s.mVertical)
+            {
+                finArea += s.mArea;
+                finX += s.mArea * s.mCentre.x;
+            }
+        }
+    }
+    const float span = wingMaxY - wingMinY;
+    if (wingArea > 0.0f)
+        wingX /= wingArea;
+    if (tailArea > 0.0f)
+        tailX /= tailArea;
+    if (finArea > 0.0f)
+        finX /= finArea;
+
+    const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp;
+    ImGui::SeparatorText("Mass");
+    if (ImGui::BeginTable("mass", 2, flags))
+    {
+        Row("Mass", "%.3f kg", mass);
+        Row("Centre of mass", "x %.3f  y %.3f  z %.3f m", com.x, com.y, com.z);
+        Row("Inertia", "%.4f  %.4f  %.4f kg m\xc2\xb2", inertia.x, inertia.y, inertia.z);
+        ImGui::SetItemTooltip("Moments of inertia about the principal axes through the centre of mass, which are "
+            "usually close to the aeroplane's x, y and z axes");
+        if (mass > 0.0f)
+        {
+            // A solid box with the same mass and inertia
+            float a2 = 6.0f * (inertia.y + inertia.z - inertia.x) / mass;
+            float b2 = 6.0f * (inertia.x + inertia.z - inertia.y) / mass;
+            float c2 = 6.0f * (inertia.x + inertia.y - inertia.z) / mass;
+            Row("Equivalent box", "%.2f x %.2f x %.2f m", sqrtf(std::max(a2, 0.0f)), sqrtf(std::max(b2, 0.0f)),
+                sqrtf(std::max(c2, 0.0f)));
+            ImGui::SetItemTooltip("The length (x), width (y) and height (z) of a solid box with the same mass and "
+                "inertia");
+        }
+        Row("Size", "%.2f x %.2f x %.2f m", size.x, size.y, size.z);
+        ImGui::SetItemTooltip("The length, span and height of the parts that collide");
+        ImGui::EndTable();
+    }
+
+    ImGui::SeparatorText("Main wing");
+    if (!anyWing)
+    {
+        ImGui::TextDisabled("Tick the surfaces that make up the main wing, below");
+    }
+    else if (ImGui::BeginTable("wing", 2, flags))
+    {
+        float meanChord = span > 0.0f ? wingArea / span : 0.0f;
+        Row("Area", "%.4f m\xc2\xb2 (%.1f dm\xc2\xb2)", wingArea, wingArea * 100.0f);
+        Row("Span", "%.3f m", span);
+        Row("Mean chord", "%.3f m", meanChord);
+        Row("Aspect ratio", "%.1f", meanChord > 0.0f ? span / meanChord : 0.0f);
+        Row("Wing loading", "%.2f kg/m\xc2\xb2 (%.1f g/dm\xc2\xb2)", mass / wingArea, mass * 10.0f / wingArea);
+        Row("Centre of mass", "%.3f m (%.0f%% of the mean chord) behind the wing's centre", wingX - com.x,
+            meanChord > 0.0f ? 100.0f * (wingX - com.x) / meanChord : 0.0f);
+        ImGui::SetItemTooltip("Measured from the area-weighted middle of the main wing's chord");
+        if (tailArea > 0.0f && meanChord > 0.0f)
+        {
+            Row("Tail volume", "%.2f", tailArea * (com.x - tailX) / (wingArea * meanChord));
+            ImGui::SetItemTooltip("Horizontal tail volume: the tailplane area times its distance behind the centre "
+                "of mass, divided by the wing area and mean chord. Typically 0.35 to 0.8. Approximate.");
+        }
+        if (finArea > 0.0f && span > 0.0f)
+        {
+            Row("Fin volume", "%.3f", finArea * (com.x - finX) / (wingArea * span));
+            ImGui::SetItemTooltip("Vertical tail volume: the fin area times its distance behind the centre of mass, "
+                "divided by the wing area and span. Typically 0.02 to 0.05. Approximate.");
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::SeparatorText("Surfaces");
+    if (ImGui::BeginTable("surfaces", 4, flags | ImGuiTableFlags_BordersInnerV))
+    {
+        ImGui::TableSetupColumn("Main wing", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("Name");
+        ImGui::TableSetupColumn("Area (m\xc2\xb2)");
+        ImGui::TableSetupColumn("Facing");
+        ImGui::TableHeadersRow();
+        for (size_t i = 0 ; i != surfaces.size() ; ++i)
+        {
+            Surface& s = surfaces[i];
+            ImGui::PushID((int) i);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            if (ImGui::Checkbox("##main", &s.mMainWing))
+                mMainWingChoices[s.mName] = s.mMainWing;
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(s.mName.c_str());
+            ImGui::TableNextColumn();
+            ImGui::Text("%.4f", s.mArea);
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", s.mHorizontal ? "up" : (s.mVertical ? "sideways" : "angled"));
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+}

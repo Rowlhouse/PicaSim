@@ -1,5 +1,7 @@
 #include "Tests.h"
 #include "XmlText.h"
+#include "AeroHelp.h"
+#include "Validation.h"
 
 #include "tinyxml.h"
 
@@ -297,4 +299,49 @@ int RunXmlTests()
     }
     printf("Tested %d files: %d failures\n", (int) files.size(), failures);
     return failures == 0 ? 0 : 1;
+}
+
+//======================================================================================================================
+int ReportProblems()
+{
+    namespace fs = std::filesystem;
+    AeroHelp help;
+    if (!help.Load())
+    {
+        printf("Couldn't find docs/AeroplaneXML.md\n");
+        return 1;
+    }
+    std::vector<std::string> files;
+    std::error_code ec;
+    for (fs::directory_iterator it("SystemData/Aeroplanes", ec), end ; it != end ; it.increment(ec))
+    {
+        std::string file = it->path().generic_string() + "/Aeroplane.xml";
+        if (fs::exists(file))
+            files.push_back(file);
+    }
+    int total = 0;
+    for (const std::string& file : files)
+    {
+        std::string text, error;
+        XmlText xml;
+        if (!ReadFile(file, text) || !xml.Parse(text, error))
+        {
+            printf("%s: can't read it %s\n", file.c_str(), error.c_str());
+            continue;
+        }
+        for (const Problem& problem : FindProblems(xml, help))
+        {
+            std::string where;
+            if (problem.mElement >= 0)
+            {
+                const XmlText::Element& e = xml.GetElement(problem.mElement);
+                const std::string* name = e.GetAttribute("name");
+                where = e.mName + (name ? " " + *name : std::string()) + ": ";
+            }
+            printf("%s: %s%s\n", file.c_str(), where.c_str(), problem.mMessage.c_str());
+            ++total;
+        }
+    }
+    printf("%d aeroplanes, %d problems\n", (int) files.size(), total);
+    return 0;
 }

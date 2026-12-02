@@ -88,11 +88,14 @@ int main(int argc, char* argv[])
     std::string mode = argc > 1 ? argv[1] : "";
     if (mode == "--test")
         return RunXmlTests();
+    if (mode == "--problems")
+        return ReportProblems();
 
     const bool fly = mode == "--fly";
     std::vector<std::string> settingsFiles;
     std::string fileToOpen;
     std::string selectName;
+    std::string focusWindow;
     std::string screenshotFile;
     bool usageError = false;
     if (fly)
@@ -108,6 +111,8 @@ int main(int argc, char* argv[])
             std::string arg = argv[i];
             if (arg == "--select" && i + 1 < argc)
                 selectName = argv[++i];
+            else if (arg == "--focus" && i + 1 < argc)
+                focusWindow = argv[++i];
             else if (arg == "--screenshot" && i + 1 < argc)
                 screenshotFile = argv[++i];
             else if (arg[0] != '-' && fileToOpen.empty())
@@ -120,9 +125,10 @@ int main(int argc, char* argv[])
     {
         printf("Usage:\n"
                "  AeroEditor [aeroplane settings file or Aeroplane.xml]\n"
-               "             [--select <name>] [--screenshot <file.png>]\n"
+               "             [--select <name>] [--focus <panel>] [--screenshot <file.png>]\n"
                "  AeroEditor --fly <aeroplane settings file> [more files...]\n"
                "  AeroEditor --test\n"
+               "  AeroEditor --problems\n"
                "Run it from the data directory. --screenshot saves a picture of the window and quits.\n");
         return 1;
     }
@@ -188,7 +194,7 @@ int main(int argc, char* argv[])
             {
                 {
                     EditorApp app(host);
-                    app.SetTestOptions(selectName, screenshotFile);
+                    app.SetTestOptions(selectName, focusWindow, screenshotFile);
                     result = app.Run(fileToOpen);
                 }
                 host.Terminate();
