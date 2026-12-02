@@ -1,4 +1,5 @@
 #include "Wing.h"
+#include "SimHost.h"
 
 #include "Aerofoil.h"
 #include "AerofoilParameters.h"
@@ -325,7 +326,7 @@ void Wing::UpdatePrePhysics(float deltaTime, const TurbulenceData& turbulenceDat
         }
         // Represent finite servo speed - allow infinite speed when paused
         {
-            float dt = deltaTime > 0.0f ? deltaTime : PicaSim::GetInstance().GetCurrentUpdateDeltaTime();
+            float dt = deltaTime > 0.0f ? deltaTime : SimHost::Get().GetCurrentUpdateDeltaTime();
             float maxDeltaControl = mControlRate * dt;
             if (control > mControl)
                 mControl += Minimum(control - mControl, maxDeltaControl);

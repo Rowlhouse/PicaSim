@@ -10,6 +10,7 @@
 #include "Shaders.h"
 #include "ParticleEmitter.h"
 #include "tinyxml.h"
+#include "SimHost.h"
 
 GLfloat AeroplaneGraphics::mPropDiskPoints[mNumPropDiskPoints * 2];
 
@@ -403,7 +404,7 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
         cullBackFaces.push_back(cullBackFace);
     }
 
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
 
     int numModels = models.size();
     if (numModels)
@@ -495,7 +496,7 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
     const Transform& aeroplaneTM = mAeroplane->GetTransform();
 
     const AeroplaneSettings& as = mAeroplane->GetAeroplaneSettings();
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
 
     float sizeScale = as.mSizeScale;
     float speedScale = sqrtf(as.mSizeScale);
@@ -584,7 +585,7 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
 
                 if (mSmokeEmitterIDs[i] == -1)
                 {
-                    mSmokeEmitterIDs[i] = PicaSim::GetInstance().GetParticleEngine().RegisterEmitter(
+                    mSmokeEmitterIDs[i] = SimHost::Get().GetParticleEngine().RegisterEmitter(
                           ParticleEngine::TYPE_SMOKE, pos, vel, targetVel, ss.mColour, ss.mMaxParticles,
                           0.0f, ss.mInitialSize*sizeScale, finalSize*sizeScale, lifeTime, ss.mDampingTime*timeScale, 0.0f);
                 }
@@ -611,7 +612,7 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
 
                     rate *= gs.mOptions.mSmokeQuality;
 
-                    ParticleEmitter* emitter = PicaSim::GetInstance().GetParticleEngine().GetEmitter(mSmokeEmitterIDs[i]);
+                    ParticleEmitter* emitter = SimHost::Get().GetParticleEngine().GetEmitter(mSmokeEmitterIDs[i]);
                     emitter->SetInitialAlpha(b);
                     emitter->SetRate(rate);
                     emitter->SetLifeTime(lifeTime);
@@ -631,19 +632,19 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
                         emitter->SetColour(ss.mColour);
                     }
 
-                    PicaSim::GetInstance().GetParticleEngine().UpdateEmitter(
+                    SimHost::Get().GetParticleEngine().UpdateEmitter(
                         mSmokeEmitterIDs[i], deltaTime, pos, vel, targetVel, ss.mVelJitter*speedScale);
 
 
                     if (gs.mOptions.mSmokeOnlyInMainView)
-                        emitter->SetViewportToUse(&PicaSim::GetInstance().GetMainViewport());
+                        emitter->SetViewportToUse(&SimHost::Get().GetMainViewport());
                     else
                         emitter->SetViewportToUse(0);
                 }
             }
             else if (mSmokeEmitterIDs[i] >= 0)
             {
-                PicaSim::GetInstance().GetParticleEngine().DeregisterEmitter(mSmokeEmitterIDs[i]);
+                SimHost::Get().GetParticleEngine().DeregisterEmitter(mSmokeEmitterIDs[i]);
                 mSmokeEmitterIDs[i] = -1;
             }
         }
@@ -663,13 +664,13 @@ static GLfloat boxPoints[] = {
 void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     
     if (renderLevel != RENDER_LEVEL_TERRAIN_SHADOW)
         RenderDebug(viewport, renderLevel);
 
     if (
-        PicaSim::GetInstance().GetMode() == PicaSim::MODE_AEROPLANE &&
+        SimHost::Get().GetMode() == SimHost::MODE_AEROPLANE &&
         viewport->GetCamera()->GetCameraTransform() == mAeroplane
         )
     {
@@ -708,7 +709,7 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
                     float angle, angVel;
                     engine->GetRotation(angle, angVel);
 
-                    float graphicsDeltaTime = PicaSim::GetInstance().GetCurrentUpdateDeltaTime();
+                    float graphicsDeltaTime = SimHost::Get().GetCurrentUpdateDeltaTime();
                     float graphicsAngle = angVel * graphicsDeltaTime;
 
                     Transform T = Transform::g_Identity;
@@ -771,7 +772,7 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
 void AeroplaneGraphics::RenderUpdateComponents(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     EnableCullFace enableCullFace(GL_BACK);
     const ModelShader* modelShader = (ModelShader*) ShaderManager::GetInstance().GetShader(SHADER_MODEL);
 
@@ -874,7 +875,7 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     DisableDepthMask disableDepthMask;
 
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     const ModelShader* modelShader = (ModelShader*) ShaderManager::GetInstance().GetShader(SHADER_MODEL);
 
     float specularAmount = 0.5f;
@@ -905,7 +906,7 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
             {
                 float angle, angVel;
                 engine->GetRotation(angle, angVel);
-                float graphicsDeltaTime = PicaSim::GetInstance().GetCurrentUpdateDeltaTime();
+                float graphicsDeltaTime = SimHost::Get().GetCurrentUpdateDeltaTime();
                 float graphicsAngle = angVel * graphicsDeltaTime;
                 opacity = ClampToRange(graphicsAngle / DegreesToRadians(360.0f), 0.0f, 1.0f);
             }
@@ -953,7 +954,7 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
 void AeroplaneGraphics::RenderUpdate3DS(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     glDisable(GL_BLEND);
 
     Transform aeroplaneTM = mAeroplane->GetTransform();
@@ -981,7 +982,7 @@ void AeroplaneGraphics::RenderUpdate3DS(Viewport* viewport, int renderLevel)
 //======================================================================================================================
 void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
 {
-    Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    Options& options = SimHost::Get().GetSettings().mOptions;
 
     int numWindStreamers = options.mNumWindStreamers;
     if (numWindStreamers)
@@ -1098,13 +1099,13 @@ void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
     const int numPoints = Minimum(options.mFrameworkSettings.mScreenWidth, 2048);
     const float graphPointTime = options.mGraphDuration / numPoints;
 
-    const Camera* camera = PicaSim::GetInstance().GetMainViewport().GetCamera();
+    const Camera* camera = SimHost::Get().GetMainViewport().GetCamera();
     if ( 
         (camera->GetCameraTarget() == mAeroplane || camera->GetCameraTransform() == mAeroplane) && 
-        PicaSim::GetInstance().GetSettings().mChallengeSettings.mChallengeMode == ChallengeSettings::CHALLENGE_FREEFLY
+        SimHost::Get().GetSettings().mChallengeSettings.mChallengeMode == ChallengeSettings::CHALLENGE_FREEFLY
         )
     {
-        if (PicaSim::GetInstance().GetStatus() == PicaSim::STATUS_FLYING)
+        if (SimHost::Get().GetStatus() == SimHost::STATUS_FLYING)
         {
             int numPts = (int) ((currentFlightTime - mLastGraphPointTime) / graphPointTime);
             if (numPts > 5)
@@ -1121,7 +1122,7 @@ void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
                 if (options.mGraphAltitude)
                 {
                     Transform aeroplaneTM = mAeroplane->GetTransform();
-                    float altitude = aeroplaneTM.GetTrans().z - PicaSim::GetInstance().GetObserver().GetTransform().GetTrans().z;
+                    float altitude = aeroplaneTM.GetTrans().z - SimHost::Get().GetObserverPosition().z;
                     RenderManager::GetInstance().GetDebugRenderer().SetGraphProperties(GRAPH_ALTITUDE, numPoints, 0.0f, options.mGraphAltitude, Vector3(0,1,1));
                     RenderManager::GetInstance().GetDebugRenderer().AddGraphPoint(GRAPH_ALTITUDE, altitude);
                 }
@@ -1202,7 +1203,7 @@ void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
                     RenderManager::GetInstance().GetDebugRenderer().SetGraphProperties(
                         GRAPH_FPS, numPoints, 0.0f, options.mGraphFPS, Vector3(1,1,1));
                     RenderManager::GetInstance().GetDebugRenderer().AddGraphPoint(
-                        GRAPH_FPS, PicaSim::GetInstance().GetSettings().mStatistics.mFPS);
+                        GRAPH_FPS, SimHost::Get().GetSettings().mStatistics.mFPS);
                 }
                 else
                 {

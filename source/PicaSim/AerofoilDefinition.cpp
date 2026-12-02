@@ -1,4 +1,5 @@
 #include "AerofoilDefinition.h"
+#include "SimHost.h"
 
 #include "AerofoilParameters.h"
 #include "Engine.h"
@@ -406,11 +407,11 @@ void AerofoilDefinition::DrawAerofoilPlot(
         RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.0f, 0.25f), Vector2(1.0f,0.25f), Vector3(0,0,0));
         RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.0f, 0.75f), Vector2(1.0f,0.75f), Vector3(0,0,0));
 
-        const float CLMax = PicaSim::GetInstance().GetSettings().mOptions.mAerofoilPlotCLMax;
-        const float CDMax = PicaSim::GetInstance().GetSettings().mOptions.mAerofoilPlotCDMax;
-        const float CMMax = PicaSim::GetInstance().GetSettings().mOptions.mAerofoilPlotCMMax;
-        const float LDMax = PicaSim::GetInstance().GetSettings().mOptions.mAerofoilPlotLDMax;
-        const float xRange = DegreesToRadians(PicaSim::GetInstance().GetSettings().mOptions.mAerofoilPlotAngleRange);
+        const float CLMax = SimHost::Get().GetSettings().mOptions.mAerofoilPlotCLMax;
+        const float CDMax = SimHost::Get().GetSettings().mOptions.mAerofoilPlotCDMax;
+        const float CMMax = SimHost::Get().GetSettings().mOptions.mAerofoilPlotCMMax;
+        const float LDMax = SimHost::Get().GetSettings().mOptions.mAerofoilPlotLDMax;
+        const float xRange = DegreesToRadians(SimHost::Get().GetSettings().mOptions.mAerofoilPlotAngleRange);
 
         float x0 = -xRange;
         float CLy0 = 0.5f;
@@ -418,7 +419,7 @@ void AerofoilDefinition::DrawAerofoilPlot(
         float LDy0 = 1.0f;
         float CMy0 = 0.5f;
         float f0 = 0.0f;
-        size_t numPts = PicaSim::GetInstance().GetSettings().mOptions.mFrameworkSettings.mScreenWidth/8;
+        size_t numPts = SimHost::Get().GetSettings().mOptions.mFrameworkSettings.mScreenWidth/8;
         float deltaAngle = 2.0f * xRange / numPts;
         for (size_t iAngle = 0 ; iAngle != numPts ; ++iAngle)
         {
@@ -502,8 +503,8 @@ void AerofoilDefinition::DrawAerofoilPolar(
     RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.0f, 0.25f), Vector2(1.0f,0.25f), Vector3(0,0,0));
     RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.0f, 0.75f), Vector2(1.0f,0.75f), Vector3(0,0,0));
 
-    const float CLMax = PicaSim::GetInstance().GetSettings().mOptions.mAerofoilPlotCLMax;
-    const float CDMax = PicaSim::GetInstance().GetSettings().mOptions.mAerofoilPlotCDMax;
+    const float CLMax = SimHost::Get().GetSettings().mOptions.mAerofoilPlotCLMax;
+    const float CDMax = SimHost::Get().GetSettings().mOptions.mAerofoilPlotCDMax;
 
     const float angleRange = DegreesToRadians(90.0f);
     const size_t numPts = 256;
@@ -830,7 +831,7 @@ float AerofoilDefinition::ApplyForces(
     lastAoA = angleOfAttack;
 
     // If below the plain height apply lots of drag
-    if (parameters.mTM.GetTrans().z < PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight)
+    if (parameters.mTM.GetTrans().z < SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight)
         CD = 2.0f;
 
     // Calculate the force application point
@@ -903,7 +904,7 @@ float AerofoilDefinition::ApplyForces(
     wash = (downwashAngle * airflow.x) * liftDir;
 
     // Debug Draw
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     if (options.mAerofoilInfo == aeroplane->GetDebugAerofoilIndex())
     {
         AerofoilConfiguration config = configuration;

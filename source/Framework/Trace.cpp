@@ -29,6 +29,12 @@ bool traceAllStrings = true;
 // File-scope statics (promoted from TracePrintf for reset support)
 static bool traceFileInit = false;
 static FILE* traceLogFile = nullptr;
+static std::string traceFileName = "trace.txt";
+
+void SetTraceFileName(const char* fileName)
+{
+    traceFileName = fileName;
+}
 
 void ResetTrace()
 {
@@ -51,7 +57,7 @@ void TracePrintf(const char *fmt, ...)
         // Use platform-specific writable logs directory
         std::string logsPath = Platform::GetLogsPath();
         FileSystem::MakeDirectory(logsPath);
-        std::string logFilePath = logsPath + "trace.txt";
+        std::string logFilePath = logsPath + traceFileName;
 
         traceLogFile = fopen(logFilePath.c_str(), "w");
 

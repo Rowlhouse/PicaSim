@@ -2,6 +2,7 @@
 #include "PicaSim.h"
 #include "AeroplaneGraphics.h"
 #include "Environment.h"
+#include "SimHost.h"
 
 #define DEBUG_DRAWx
 
@@ -84,7 +85,7 @@ Vector3 ThermalManager::GetNearestThermalPosition(const Vector3& pos, float& bes
 //======================================================================================================================
 float ThermalManager::GetHorizontalDistanceSquaredToNearestThermal(const Vector3& pos) const
 {
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     const EnvironmentSettings& es = gs.mEnvironmentSettings;
 
     float minDistSq = Square(es.mThermalRange);
@@ -102,7 +103,7 @@ float ThermalManager::GetHorizontalDistanceSquaredToNearestThermal(const Vector3
 //======================================================================================================================
 void ThermalManager::Update(float dt, const Vector3& centre)
 {
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     const EnvironmentSettings& es = gs.mEnvironmentSettings;
     const LightingSettings& ls = gs.mLightingSettings;
 
@@ -329,7 +330,7 @@ Vector3 ThermalManager::GetThermalWindAtPosition(const Vector3& pos, float terra
 //======================================================================================================================
 void ThermalManager::RenderUpdate(class Viewport* viewport, int renderLevel)
 {
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     const Options& options = gs.mOptions;
 
     if (gs.mOptions.mMaxMarkersPerThermal > 0)
