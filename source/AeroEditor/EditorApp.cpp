@@ -3,6 +3,8 @@
 #include "AeroplanePhysics.h"
 #include "Environment.h"
 #include "Parts.h"
+#include "PartTemplates.h"
+#include "Placement.h"
 
 #include "Platform.h"
 #include "../Platform/Window.h"
@@ -93,10 +95,10 @@ public:
 
 //======================================================================================================================
 EditorApp::EditorApp(EditorHost& host)
-    : mHost(host), mView(host), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
+    : mHost(host), mView(host, mKeys), mBuiltChangeCount(0), mSelected(-1), mHelpSetting(nullptr), mQuit(false),
       mShowOpenWindow(false), mOpenSaveAsPopup(false),
       mAllowSavingSuppliedAeroplanes(false), mLayoutDone(false), mResetLayout(false),
-      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowHelp(true), mShowProblems(true), mDragging(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
+      mShowOutline(true), mShowDetails(true), mShowView(true), mShowSummary(true), mShowHelp(true), mShowProblems(true), mDragging(false), mTestSetView(false), mTestYaw(0.0f), mTestPitch(0.0f), mShowKeyBindings(false), mProblemsChangeCount(0), mPendingAction(PENDING_NONE),
       mAfterSaveAction(PENDING_NONE), mOpenUnsavedPopup(false), mOpenMessagePopup(false), mFrameCount(0)
 {
     mFilter[0] = 0;
@@ -136,16 +138,15 @@ void EditorApp::PrepareGizmo(GizmoTarget& gizmo) const
         return;
     const XmlText& xml = mDocument.GetAeroplane();
     const ElementHelp* help = mHelp.GetElement(xml.GetElement(mSelected).mName);
-    if (!help || !help->GetSetting("positionX"))
+    if (!help)
         return;
-
-    Vector3 position(GetEffectiveFloat(xml, mSelected, "positionX", 0.0f),
-                     GetEffectiveFloat(xml, mSelected, "positionY", 0.0f),
-                     GetEffectiveFloat(xml, mSelected, "positionZ", 0.0f));
-    float scale = mAeroplane->GetAeroplaneSettings().mSizeScale;
-    gizmo.mEnabled = true;
-    gizmo.mTM = mAeroplane->GetTransform();
-    gizmo.mTM.t = mAeroplane->GetTransform().TransformVec(position * scale);
+    gizmo.mCanMove = help->GetSetting("positionX") != nullptr;
+    gizmo.mCanRotate = help->GetSetting("rotationX") != nullptr;
+    if (!gizmo.mCanMove)
+        return;
+    gizmo.mTM = GetPartTransform(xml, mSelected, mAeroplane->GetAeroplaneSettings().mSizeScale) *
+        mAeroplane->GetTransform();
+    gizmo.mStartTM = gizmo.mTM;
 }
 
 //======================================================================================================================
@@ -158,13 +159,32 @@ void EditorApp::ApplyGizmo(const GizmoTarget& gizmo)
     }
     if (gizmo.mChanged && mDragging && mSelected >= 0 && mAeroplane)
     {
-        const Transform& tm = mAeroplane->GetTransform();
-        float scale = mAeroplane->GetAeroplaneSettings().mSizeScale;
-        Vector3 position = tm.TransposeRotateVec(gizmo.mTM.t - tm.t) / scale;
         XmlText& xml = mDocument.GetAeroplane();
-        bool changed = SetEffectiveFloat(xml, mSelected, "positionX", position.x);
-        changed = SetEffectiveFloat(xml, mSelected, "positionY", position.y) || changed;
-        changed = SetEffectiveFloat(xml, mSelected, "positionZ", position.z) || changed;
+        bool changed = false;
+        float scale = mAeroplane->GetAeroplaneSettings().mSizeScale;
+
+        // Back into the aeroplane's axes
+        btTransform aeroplane = TransformToBulletTransform(mAeroplane->GetTransform());
+        btTransform local = aeroplane.inverse() * TransformToBulletTransform(gizmo.mTM);
+        btTransform startLocal = aeroplane.inverse() * TransformToBulletTransform(gizmo.mStartTM);
+
+        if ((local.getOrigin() - startLocal.getOrigin()).length2() > 1e-12f)
+        {
+            Vector3 position = BulletVector3ToVector3(local.getOrigin()) / scale;
+            changed = SetEffectiveFloat(xml, mSelected, "positionX", position.x) || changed;
+            changed = SetEffectiveFloat(xml, mSelected, "positionY", position.y) || changed;
+            changed = SetEffectiveFloat(xml, mSelected, "positionZ", position.z) || changed;
+        }
+
+        btQuaternion q1, q0;
+        local.getBasis().getRotation(q1);
+        startLocal.getBasis().getRotation(q0);
+        if (gizmo.mCanRotate && fabsf(q1.dot(q0)) < 1.0f - 1e-9f)
+        {
+            // Keep the roll, pitch and yaw, and put the change into the angle-axis rotation, which comes first
+            Transform orientation = BulletTransformToTransform(local);
+            changed = SetPartOrientation(xml, mSelected, orientation) || changed;
+        }
         if (changed)
             mDocument.MarkChanged();
     }
@@ -223,7 +243,7 @@ void EditorApp::UpdateAeroplane()
     mBuildProblem.clear();
 
     if (firstBuild)
-        mView.ResetCamera(mAeroplane->GetPhysics()->getAABBRadius() * 2.0f);
+        mView.Focus(mAeroplane->GetTransform().GetTrans(), mAeroplane->GetPhysics()->getAABBRadius() * 2.0f, true);
 }
 
 //======================================================================================================================
@@ -322,8 +342,8 @@ void EditorApp::SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* ent
     int value;
     if (sscanf(line, "AllowSavingSuppliedAeroplanes=%d", &value) == 1)
         app->mAllowSavingSuppliedAeroplanes = value != 0;
-    else
-        app->mView.ReadSetting(line);
+    else if (!app->mView.ReadSetting(line))
+        app->mKeys.ReadSetting(line);
 }
 
 //======================================================================================================================
@@ -333,6 +353,7 @@ void EditorApp::SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, I
     buffer->appendf("[%s][Options]\n", handler->TypeName);
     buffer->appendf("AllowSavingSuppliedAeroplanes=%d\n", app->mAllowSavingSuppliedAeroplanes ? 1 : 0);
     app->mView.WriteSettings(*buffer);
+    app->mKeys.WriteSettings(*buffer);
     buffer->append("\n");
 }
 
@@ -388,8 +409,11 @@ void EditorApp::Frame()
     DrawSaveAsPopup();
     DrawUnsavedPopup();
     DrawMessagePopup();
+    mKeys.DrawWindow(&mShowKeyBindings);
     UpdateWindowTitle();
 
+    if (mTestSetView && mFrameCount == 5)
+        mView.SetViewAngles(mTestYaw, mTestPitch);
     if (!mTestFocusWindow.empty() && mFrameCount == 5)
         ImGui::SetWindowFocus(mTestFocusWindow.c_str());
 
@@ -450,20 +474,88 @@ void EditorApp::SetUpDefaultLayout(unsigned dockspaceID, bool force)
 //======================================================================================================================
 void EditorApp::HandleShortcuts()
 {
-    const ImGuiInputFlags global = ImGuiInputFlags_RouteGlobal;
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, global))
+    if (mKeys.Pressed(KeyBindings::OPEN))
         RequestAction(PENDING_OPEN);
-    if (mDocument.IsOpen() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, global))
+    if (mDocument.IsOpen() && mKeys.Pressed(KeyBindings::SAVE))
         SaveOrAskForName();
-    // Leave undo to text boxes while typing
-    if (!ImGui::GetIO().WantTextInput)
+    // (Pressed ignores keys while typing, so text boxes keep their own undo)
+    if (mKeys.Pressed(KeyBindings::UNDO))
+        mDocument.Undo();
+    if (mKeys.Pressed(KeyBindings::REDO) || (!ImGui::GetIO().WantTextInput &&
+        ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)))
+        mDocument.Redo();
+    if (mSelected >= 0 && !mDragging)
     {
-        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, global))
-            mDocument.Undo();
-        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, global) ||
-            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, global))
-            mDocument.Redo();
+        const XmlText& xml = mDocument.GetAeroplane();
+        bool canChange = mSelected < xml.GetNumElements() && xml.GetElement(mSelected).mParent >= 0;
+        if (canChange && mKeys.Pressed(KeyBindings::DUPLICATE))
+            DuplicateElement(mSelected);
+        else if (canChange && mKeys.Pressed(KeyBindings::DELETE_ELEMENT))
+            DeleteElement(mSelected);
     }
+}
+
+//======================================================================================================================
+void EditorApp::DuplicateElement(int element)
+{
+    XmlText& xml = mDocument.GetAeroplane();
+    std::string elementName = xml.GetElement(element).mName;
+    mDocument.BeginEdit();
+    int copy = xml.DuplicateElement(element);
+    if (copy >= 0)
+    {
+        const std::string* name = xml.GetElement(copy).GetAttribute("name");
+        if (name && !name->empty())
+            xml.SetAttribute(copy, "name", MakeUniqueName(elementName, *name));
+        mSelected = copy;
+    }
+    mDocument.EndEdit();
+}
+
+//======================================================================================================================
+void EditorApp::AddNewPart(int parent, int after, const std::string& type)
+{
+    XmlText& xml = mDocument.GetAeroplane();
+    std::string name;
+    const ElementHelp* help = mHelp.GetElement(type);
+    if (help && help->GetSetting("name"))
+        name = MakeUniqueName(type, type);
+    XmlText::AttributeValues attributes = GetNewPartAttributes(xml, type, name);
+    mDocument.BeginEdit();
+    int added = after >= 0 ? xml.InsertElementAfter(after, type, attributes) : xml.AddElement(parent, type, attributes);
+    mDocument.EndEdit();
+    if (added >= 0)
+        mSelected = added;
+}
+
+//======================================================================================================================
+void EditorApp::AddCopy(int source, bool mirror)
+{
+    XmlText& xml = mDocument.GetAeroplane();
+    std::string type = xml.GetElement(source).mName;
+    std::string sourceName = *xml.GetElement(source).GetAttribute("name");
+    std::string name = mirror ? GetMirroredName(sourceName) : "";
+    if (name.empty())
+        name = sourceName + (mirror ? "Mirror" : "Copy");
+    XmlText::AttributeValues attributes;
+    attributes.push_back(std::make_pair(std::string("name"), MakeUniqueName(type, name)));
+    attributes.push_back(std::make_pair(std::string("copy"), sourceName));
+    if (mirror)
+        attributes.push_back(std::make_pair(std::string("mirror"), std::string("1")));
+    mDocument.BeginEdit();
+    int added = xml.InsertElementAfter(source, type, attributes);
+    mDocument.EndEdit();
+    if (added >= 0)
+        mSelected = added;
+}
+
+//======================================================================================================================
+void EditorApp::DeleteElement(int element)
+{
+    mDocument.BeginEdit();
+    mDocument.GetAeroplane().RemoveElement(element);
+    mDocument.EndEdit();
+    mSelected = -1;
 }
 
 //======================================================================================================================
@@ -522,6 +614,16 @@ void EditorApp::DrawMenuBar()
     {
         ImGui::MenuItem("Allow saving supplied aeroplanes", nullptr, &mAllowSavingSuppliedAeroplanes);
         ImGui::SetItemTooltip("Normally, saving a supplied aeroplane saves a copy as a user aeroplane instead.");
+        ImGui::MenuItem("Keyboard and Mouse...", nullptr, &mShowKeyBindings);
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset All to Defaults"))
+        {
+            mAllowSavingSuppliedAeroplanes = false;
+            mView.ResetSettings();
+            mKeys.ResetToDefaults();
+        }
+        ImGui::SetItemTooltip("Puts all the options, keys and mouse settings back as they were. The window layout is "
+            "reset from the View menu.");
         ImGui::EndMenu();
     }
 
@@ -541,6 +643,14 @@ std::string EditorApp::GetLabel(int element) const
     const std::string* name = e.GetAttribute("name");
     if (name && !name->empty())
         label += "  " + *name;
+    // Say which parts are copies, as they can't be copied themselves and take their settings from elsewhere
+    const std::string* copy = e.GetAttribute("copy");
+    const std::string* mirror = e.GetAttribute("mirror");
+    bool mirrored = e.mName == "Wing" && mirror && (*mirror == "1" || *mirror == "true");
+    if (copy && !copy->empty())
+        label += (mirrored ? "  (mirror of " : "  (copy of ") + *copy + ")";
+    else if (mirrored)
+        label += "  (mirrored)";
     return label;
 }
 
@@ -606,48 +716,63 @@ void EditorApp::DrawOutlineNode(int element)
 void EditorApp::DrawElementMenu(int element)
 {
     XmlText& xml = mDocument.GetAeroplane();
-    std::string elementName = xml.GetElement(element).mName;
+    // (Copied, as adding a part changes the document's elements)
+    const std::string elementName = xml.GetElement(element).mName;
+    const int parent = xml.GetElement(element).mParent;
+    const std::string* sourceName = xml.GetElement(element).GetAttribute("name");
+    const bool hasName = sourceName && !sourceName->empty();
+    const bool isCopy = xml.GetElement(element).GetAttribute("copy") != nullptr;
 
+    // A section (such as Aerodynamics) gets new parts inside it, and a part gets a new part of its own kind after it
     std::vector<std::string> childTypes = GetChildTypes(elementName);
-    if (ImGui::BeginMenu("Add", !childTypes.empty()))
+    if (!childTypes.empty())
     {
-        for (const std::string& type : childTypes)
+        if (ImGui::BeginMenu("Add new"))
         {
-            if (ImGui::MenuItem(type.c_str()))
+            for (const std::string& type : childTypes)
             {
-                XmlText::AttributeValues attributes;
-                const ElementHelp* help = mHelp.GetElement(type);
-                if (help && help->GetSetting("name"))
-                    attributes.push_back(std::make_pair(std::string("name"), MakeUniqueName(type, type)));
-                mDocument.BeginEdit();
-                int added = xml.AddElement(element, type, attributes);
-                mDocument.EndEdit();
-                if (added >= 0)
-                    mSelected = added;
+                if (ImGui::MenuItem(type.c_str()))
+                    AddNewPart(element, -1, type);
             }
+            ImGui::EndMenu();
         }
-        ImGui::EndMenu();
     }
-    if (ImGui::MenuItem("Duplicate", nullptr, false, xml.GetElement(element).mParent >= 0))
+    else if (parent >= 0)
     {
-        mDocument.BeginEdit();
-        int copy = xml.DuplicateElement(element);
-        if (copy >= 0)
+        std::vector<std::string> siblingTypes = GetChildTypes(xml.GetElement(parent).mName);
+        if (std::find(siblingTypes.begin(), siblingTypes.end(), elementName) != siblingTypes.end())
         {
-            const std::string* name = xml.GetElement(copy).GetAttribute("name");
-            if (name && !name->empty())
-                xml.SetAttribute(copy, "name", MakeUniqueName(elementName, *name));
-            mSelected = copy;
+            if (ImGui::MenuItem(("Add new " + elementName).c_str()))
+                AddNewPart(-1, element, elementName);
+            ImGui::SetItemTooltip("Adds a new %s after this one, with the usual settings filled in.",
+                elementName.c_str());
         }
-        mDocument.EndEdit();
     }
-    if (ImGui::MenuItem("Delete", nullptr, false, xml.GetElement(element).mParent >= 0))
+
+    // Copies and mirrors take everything they don't give themselves from this part, so they start with just a name
+    if (CanCopy(elementName))
     {
-        mDocument.BeginEdit();
-        xml.RemoveElement(element);
-        mDocument.EndEdit();
-        mSelected = -1;
+        // PicaSim only follows copy one step, so a copy of a copy wouldn't get this part's own settings
+        const char* why = !hasName ? "This needs a name before it can be copied." :
+            isCopy ? "This is itself a copy, and copies only go one step. Copy the part it copies, or use Duplicate." :
+            nullptr;
+        if (ImGui::MenuItem("Add copy", nullptr, false, hasName && !isCopy))
+            AddCopy(element, false);
+        ImGui::SetItemTooltip("%s", why ? why : "Adds a part that takes all its settings from this one, apart from any "
+            "you give it yourself. Changing this part changes the copy too.");
+        if (CanMirror(elementName))
+        {
+            if (ImGui::MenuItem("Add mirror", nullptr, false, hasName && !isCopy))
+                AddCopy(element, true);
+            ImGui::SetItemTooltip("%s", why ? why : "Adds a mirror image of this part, on the other side, that takes "
+                "all its settings from this one. Changing this part changes the mirror too.");
+        }
     }
+    if (ImGui::MenuItem("Duplicate", mKeys.GetKeysText(KeyBindings::DUPLICATE), false, parent >= 0))
+        DuplicateElement(element);
+    ImGui::SetItemTooltip("Adds a separate part with all the same settings written out.");
+    if (ImGui::MenuItem("Delete", mKeys.GetKeysText(KeyBindings::DELETE_ELEMENT), false, parent >= 0))
+        DeleteElement(element);
 }
 
 //======================================================================================================================

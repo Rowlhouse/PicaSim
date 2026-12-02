@@ -8,66 +8,89 @@
 
 class EditorHost;
 class FrameBufferObject;
+class KeyBindings;
+struct ImGuiTextBuffer;
+struct ImVec2;
 
 //======================================================================================================================
-/// A part the view can move with a manipulator. The app fills it in, and the view says what happened to it.
+/// A part the view can move or rotate with a manipulator. The app fills it in, and the view says what happened to it.
 struct GizmoTarget
 {
-    bool      mEnabled = false;  ///< Whether the selected part can be moved
-    Transform mTM;               ///< Where the manipulator is, in world space. Updated while dragging.
-    bool      mStarted = false;  ///< Set when a drag starts
-    bool      mChanged = false;  ///< Set when mTM has been moved
-    bool      mEnded = false;    ///< Set when a drag finishes
+    bool      mCanMove = false;   ///< Whether the selected part has a position that can be changed
+    bool      mCanRotate = false; ///< Whether it has a rotation that can be changed
+    Transform mTM;                ///< Where the manipulator is, in world space. Updated while dragging.
+    bool      mStarted = false;   ///< Set when a drag starts
+    bool      mChanged = false;   ///< Set when mTM has been changed
+    bool      mEnded = false;     ///< Set when a drag finishes
+    Transform mStartTM;           ///< mTM before any change this frame
 };
-struct ImGuiTextBuffer;
 
 //======================================================================================================================
 /// The 3D view of the aeroplane, drawn by PicaSim's own renderer into a texture that's shown in a panel. The
-/// camera orbits the aeroplane.
+/// navigation follows Unreal Engine's viewport.
 class EditorView
 {
 public:
-    explicit EditorView(EditorHost& host);
+    EditorView(EditorHost& host, KeyBindings& keys);
     ~EditorView();
 
-    /// Draws the view's panel contents: the toggles and the picture. airflowSpeed is the speed of the air blowing
-    /// past the aeroplane when smoke is shown. The selected element's parts are outlined, and clickedElement is
-    /// set to the element clicked on (-1 for empty space), or left alone if there was no click. Returns true if
-    /// the aeroplane needs building again, which is how its smoke is removed.
-    bool Draw(const Vector3& focus, float aeroplaneSize, float airflowSpeed, const std::vector<PartBox>& parts,
-              int selectedElement, int& clickedElement, GizmoTarget& gizmo);
+    /// Draws the view's panel contents: the toolbar and the picture. aeroplaneCentre and aeroplaneSize are for
+    /// focusing on the whole aeroplane. airflowSpeed is the speed of the air blowing past the aeroplane when smoke is
+    /// shown. The selected element's parts are outlined, and clickedElement is set to the element clicked on (-1 for
+    /// empty space), or left alone if there was no click. Returns true if the aeroplane needs building again, which
+    /// is how its smoke is removed.
+    bool Draw(const Vector3& aeroplaneCentre, float aeroplaneSize, float airflowSpeed,
+              const std::vector<PartBox>& parts, int selectedElement, int& clickedElement, GizmoTarget& gizmo);
+
+    /// Looks at the point, at a distance that shows something of this size. resetDirection looks from the front left.
+    void Focus(const Vector3& centre, float size, bool resetDirection);
+    /// Looks at the pivot from this direction (in degrees), keeping the distance
+    void SetViewAngles(float yaw, float pitch) {mYaw = yaw; mPitch = pitch;}
 
     /// Reads one line of the saved settings, returning false if it isn't one of the view's
     bool ReadSetting(const char* line);
+    /// Puts the view's options (what's shown, and local or world axes) back to their defaults
+    void ResetSettings();
     void WriteSettings(ImGuiTextBuffer& buffer) const;
 
-    /// Points the camera at the aeroplane from the front left, at a distance that shows all of it
-    void ResetCamera(float aeroplaneSize);
-
 private:
+    enum Tool {TOOL_SELECT, TOOL_MOVE, TOOL_ROTATE, NUM_TOOLS};
+
+    void DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre, float aeroplaneSize, bool& rebuild);
     void Render(int width, int height);
-    void HandleMouse(float aeroplaneSize);
+    void Navigate(bool imageHovered, float aeroplaneSize);
     void DrawGizmo(GizmoTarget& gizmo, const ImVec2& imageMin, int width, int height);
     /// The ray from the camera through a point in the picture, from -1 to 1 across and up
     void GetRay(float x, float y, Vector3& start, Vector3& direction) const;
 
+    Vector3 GetDirection() const;
+    Vector3 GetCameraPosition() const {return mPivot - GetDirection() * mDistance;}
+    /// Moves the camera without changing where it looks
+    void MoveCamera(const Vector3& delta) {mPivot += delta;}
+    /// Turns the camera about its own position
+    void TurnCamera(float yawDelta, float pitchDelta);
+
     EditorHost& mHost;
+    KeyBindings& mKeys;
     std::unique_ptr<FrameBufferObject> mFrameBuffer;
     int   mWidth;
     int   mHeight;
 
-    Vector3 mFocus;
+    /// The camera looks at the pivot, from mDistance away. Orbiting and zooming are about the pivot.
+    Vector3 mPivot;
     float mYaw;      ///< Degrees, 0 looking forwards along x
     float mPitch;    ///< Degrees, positive looking down
     float mDistance;
+    bool  mNavigating;  ///< A mouse button went down over the picture and is still held
+    double mMoveSpeedShownUntil; ///< The movement speed is shown over the picture until this time
 
     bool mShowModel;
     bool mShowParts;
     bool mShowCoM;
     bool mShowSmoke;
     bool mShowShadow;
-    enum Tool {TOOL_SELECT, TOOL_MOVE};
     Tool mTool;
+    bool mLocalAxes;
     bool mUsingGizmo;
 };
 

@@ -1914,6 +1914,11 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
     // Ensure no VBO is bound before passing client-side arrays to RenderTerrainQuad
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
+    // Pull the shadow towards the camera in the depth buffer, so the ground it lies on doesn't hide it. The shift
+    // above isn't always enough, for example with a 16 bit depth buffer or when looking along the ground.
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-1.0f, -4.0f);
+
     for (int i = i0 - di ; i < i0 + di + 1; ++i)
     {
         if (i < 0 || i > heightfieldSize-2)
@@ -1926,6 +1931,9 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
             RenderTerrainQuad(*mHeightfield, i, j, a_position, a_texCoord);
         }
     }
+
+    glPolygonOffset(0.0f, 0.0f);
+    glDisable(GL_POLYGON_OFFSET_FILL);
 
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 

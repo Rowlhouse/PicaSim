@@ -3,12 +3,17 @@
 // It also has some checks that run without showing anything:
 //   AeroEditor --fly <aeroplane settings file> [more files...]
 //     Flies each aeroplane from level flight with PicaSim's own aeroplane code, printing where it goes.
+//   AeroEditor --check-parts [aeroplane settings files...]
+//     Checks that the editor places and rotates wings as PicaSim does, for the given or all supplied aeroplanes.
 //   AeroEditor --test
 //     Checks that editing files keeps them readable and unchanged apart from the edits.
 
 #include "EditorApp.h"
 #include "EditorHost.h"
 #include "Tests.h"
+#include "AeroDocument.h"
+#include "Placement.h"
+#include "Wing.h"
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
 #include "ShaderManager.h"
@@ -80,6 +85,92 @@ bool FlyAeroplane(EditorHost& host, EditorController& controller, const std::str
     aeroplane.Terminate();
     return true;
 }
+
+//======================================================================================================================
+float RotationDifference(const Transform& a, const Transform& b)
+{
+    return std::max(std::max((a.RowX() - b.RowX()).GetLength(), (a.RowY() - b.RowY()).GetLength()),
+        (a.RowZ() - b.RowZ()).GetLength());
+}
+
+//======================================================================================================================
+/// Checks the editor's idea of each wing's position and orientation against PicaSim's physics, and that rotating it
+/// and reading it back gives the same orientation. Returns the number of failures.
+int CheckParts(EditorController& controller, const std::string& settingsFile)
+{
+    AeroDocument document;
+    std::string error;
+    if (!document.Open(settingsFile, error))
+    {
+        printf("FAIL %s: %s\n", settingsFile.c_str(), error.c_str());
+        return 1;
+    }
+    AeroplaneSettings as;
+    as.LoadFromFile(settingsFile);
+    SilentLoadingScreen loadingScreen;
+    Aeroplane aeroplane(controller);
+    Vector3 launchPos(0, 0, 0);
+    aeroplane.Init(as, &launchPos, &loadingScreen, &document.GetAeroplane().GetText());
+
+    const XmlText& xml = document.GetAeroplane();
+    int failures = 0;
+    int checked = 0;
+    for (const Wing* wing : aeroplane.GetPhysics()->GetWings())
+    {
+        int element = -1;
+        for (int i = 0 ; i != xml.GetNumElements() && element < 0 ; ++i)
+        {
+            const std::string* name = xml.GetElement(i).GetAttribute("name");
+            if (xml.GetElement(i).mName == "Wing" && name && *name == wing->GetName())
+                element = i;
+        }
+        if (element < 0)
+            continue;
+        ++checked;
+        Transform mine = GetPartTransform(xml, element, as.mSizeScale);
+        const Transform& physics = wing->GetTMLocal();
+        // The physics puts the wing's transform at the middle of the span
+        // using the span as PicaSim applies it, which mirroring flips (GetExtents gives it without the flip)
+        float span = GetEffectiveFloat(xml, element, "extentsY", 1.0f) * as.mSizeScale;
+        Vector3 physicsPosition = physics.GetTrans() - physics.RowY() * (span * 0.5f);
+        float rotationError = RotationDifference(mine, physics);
+        float positionError = (mine.GetTrans() - physicsPosition).GetLength();
+        // PicaSim turns roll, pitch and yaw into an angle and axis in single precision, which loses accuracy for very
+        // small angles (Spirit26's pitch of 0.1 degrees comes out about 0.14 degrees out), so allow 0.3 degrees
+        if (rotationError > 5e-3f || positionError > 1e-3f)
+        {
+            printf("FAIL %s: %s is placed differently (rotation %.4f, position %.4f)\n", settingsFile.c_str(),
+                wing->GetName().c_str(), rotationError, positionError);
+            ++failures;
+        }
+
+        // Rotate it by 10 degrees about each axis in turn, and read it back
+        for (int axis = 0 ; axis != 3 ; ++axis)
+        {
+            XmlText edited = xml;
+            Transform turn;
+            if (axis == 0)
+                turn.SetRotX(DegreesToRadians(10.0f));
+            else if (axis == 1)
+                turn.SetRotY(DegreesToRadians(10.0f));
+            else
+                turn.SetRotZ(DegreesToRadians(10.0f));
+            Transform target = turn * mine;
+            SetPartOrientation(edited, element, target);
+            Transform result = GetPartTransform(edited, element, as.mSizeScale);
+            float error = RotationDifference(result, target);
+            if (error > 2e-3f)
+            {
+                printf("FAIL %s: rotating %s about axis %d reads back wrongly (%.4f)\n", settingsFile.c_str(),
+                    wing->GetName().c_str(), axis, error);
+                ++failures;
+            }
+        }
+    }
+    printf("%s: %d wings checked, %d failures\n", settingsFile.c_str(), checked, failures);
+    aeroplane.Terminate();
+    return failures;
+}
 }
 
 //======================================================================================================================
@@ -91,17 +182,28 @@ int main(int argc, char* argv[])
     if (mode == "--problems")
         return ReportProblems();
 
-    const bool fly = mode == "--fly";
+    const bool fly = mode == "--fly" || mode == "--check-parts";
+    const bool checkParts = mode == "--check-parts";
     std::vector<std::string> settingsFiles;
     std::string fileToOpen;
     std::string selectName;
     std::string focusWindow;
     std::string screenshotFile;
+    bool setView = false;
+    float viewYaw = 0.0f, viewPitch = 0.0f;
     bool usageError = false;
     if (fly)
     {
         for (int i = 2 ; i < argc ; ++i)
             settingsFiles.push_back(argv[i]);
+        if (checkParts && settingsFiles.empty())
+        {
+            for (const std::string& file : FileSystem::ListDirectory("SystemSettings/Aeroplane"))
+            {
+                if (file.size() > 4 && file.compare(file.size() - 4, 4, ".xml") == 0)
+                    settingsFiles.push_back("SystemSettings/Aeroplane/" + file);
+            }
+        }
         usageError = settingsFiles.empty();
     }
     else
@@ -113,6 +215,12 @@ int main(int argc, char* argv[])
                 selectName = argv[++i];
             else if (arg == "--focus" && i + 1 < argc)
                 focusWindow = argv[++i];
+            else if (arg == "--view" && i + 2 < argc)
+            {
+                setView = true;
+                viewYaw = (float) atof(argv[++i]);
+                viewPitch = (float) atof(argv[++i]);
+            }
             else if (arg == "--screenshot" && i + 1 < argc)
                 screenshotFile = argv[++i];
             else if (arg[0] != '-' && fileToOpen.empty())
@@ -125,7 +233,8 @@ int main(int argc, char* argv[])
     {
         printf("Usage:\n"
                "  AeroEditor [aeroplane settings file or Aeroplane.xml]\n"
-               "             [--select <name>] [--focus <panel>] [--screenshot <file.png>]\n"
+               "             [--select <name>] [--focus <panel>] [--view <yaw> <pitch>]\n"
+               "             [--screenshot <file.png>]\n"
                "  AeroEditor --fly <aeroplane settings file> [more files...]\n"
                "  AeroEditor --test\n"
                "  AeroEditor --problems\n"
@@ -195,6 +304,8 @@ int main(int argc, char* argv[])
                 {
                     EditorApp app(host);
                     app.SetTestOptions(selectName, focusWindow, screenshotFile);
+                    if (setView)
+                        app.SetTestView(viewYaw, viewPitch);
                     result = app.Run(fileToOpen);
                 }
                 host.Terminate();
@@ -208,10 +319,18 @@ int main(int argc, char* argv[])
         else if (host.Init())
         {
             EditorController controller;
+            int failures = 0;
             for (const std::string& file : settingsFiles)
             {
-                if (!FlyAeroplane(host, controller, file))
+                if (checkParts)
+                    failures += CheckParts(controller, file);
+                else if (!FlyAeroplane(host, controller, file))
                     result = 1;
+            }
+            if (checkParts)
+            {
+                printf("%d failures\n", failures);
+                result = failures == 0 ? 0 : 1;
             }
             host.Terminate();
         }

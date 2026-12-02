@@ -77,6 +77,9 @@ public:
     /// files with one attribute per line, and returns its index
     int AddElement(int parent, const std::string& name, const AttributeValues& attributes);
 
+    /// Adds a new element straight after sibling, at the same indent, and returns its index
+    int InsertElementAfter(int sibling, const std::string& name, const AttributeValues& attributes);
+
     /// Removes an element and everything in it, along with its lines
     bool RemoveElement(int element);
 
@@ -87,6 +90,9 @@ private:
     /// Replaces part of the text and parses it again
     void Replace(size_t start, size_t end, const std::string& replacement);
 
+    /// The text of a new element, laid out like the supplied files with one attribute per line
+    std::string MakeElementText(const std::string& indent, const std::string& name,
+        const AttributeValues& attributes) const;
     std::string LineIndent(size_t pos) const;
     size_t LineStart(size_t pos) const;
     /// Just after the newline that ends the line containing pos (or the end of the text)

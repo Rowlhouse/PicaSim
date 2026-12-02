@@ -5,6 +5,7 @@
 #include "AeroHelp.h"
 #include "EditorHost.h"
 #include "EditorView.h"
+#include "KeyBindings.h"
 #include "SummaryPanel.h"
 #include "Validation.h"
 #include "Placement.h"
@@ -34,6 +35,8 @@ public:
 
     /// For checking the editor: selects the element with this name (or element type) once the file is open, and
     /// saves a picture of the window to screenshotFile after a few frames, then quits.
+    /// Looks at the aeroplane from this direction, for screenshots
+    void SetTestView(float yaw, float pitch) {mTestSetView = true; mTestYaw = yaw; mTestPitch = pitch;}
     void SetTestOptions(const std::string& selectName, const std::string& focusWindow,
                         const std::string& screenshotFile);
 
@@ -96,6 +99,12 @@ private:
     void PrepareGizmo(GizmoTarget& gizmo) const;
     /// Makes the changes from dragging the manipulator
     void ApplyGizmo(const GizmoTarget& gizmo);
+    void DuplicateElement(int element);
+    /// Adds a new part with its usual settings filled in, inside parent or, if after isn't -1, straight after it
+    void AddNewPart(int parent, int after, const std::string& type);
+    /// Adds a part, straight after source, that copies (and if asked, mirrors) source
+    void AddCopy(int source, bool mirror);
+    void DeleteElement(int element);
 
     /// The kinds of element that can go inside an element with this name, from the reference
     std::vector<std::string> GetChildTypes(const std::string& parentName) const;
@@ -103,6 +112,7 @@ private:
     std::string MakeUniqueName(const std::string& elementName, const std::string& base) const;
 
     EditorHost&  mHost;
+    KeyBindings  mKeys;
     EditorView   mView;
     SummaryPanel mSummary;
     EditorController mController;
@@ -130,6 +140,7 @@ private:
     bool mShowHelp;
     bool mShowProblems;
     bool mDragging;
+    bool mShowKeyBindings;
     PendingAction mPendingAction;
     std::string   mPendingPath;
     PendingAction mAfterSaveAction;
@@ -147,6 +158,9 @@ private:
     std::string mTestSelectName;
     std::string mTestFocusWindow;
     std::string mTestScreenshotFile;
+    bool  mTestSetView;
+    float mTestYaw;
+    float mTestPitch;
     int         mFrameCount;
 };
 

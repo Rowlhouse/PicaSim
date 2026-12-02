@@ -1,4 +1,5 @@
 #include "Parts.h"
+#include "Placement.h"
 #include "XmlText.h"
 
 #include "Aeroplane.h"
@@ -85,7 +86,42 @@ std::vector<PartBox> CollectParts(const Aeroplane& aeroplane, const XmlText& xml
         }
     }
 
-    // Engines, as a flat box around the propeller disc or the jet
+    // Shapes and crash shapes are boxes, read as AeroplaneGraphics reads them. Wheels are a box the size of the wheel,
+    // at the end of the suspension.
+    const float sizeScale = aeroplane.GetAeroplaneSettings().mSizeScale;
+    for (int i = 0 ; i != xml.GetNumElements() ; ++i)
+    {
+        const std::string& kind = xml.GetElement(i).mName;
+        if (kind != "Shape" && kind != "CrashShape" && kind != "Wheel")
+            continue;
+        auto get = [&](const char* name, float defaultValue) {return GetEffectiveFloat(xml, i, name, defaultValue);};
+        Vector3 position(get("positionX", 0.0f), get("positionY", 0.0f), get("positionZ", 0.0f));
+        Transform local;
+        local.SetIdentity();
+        PartBox part;
+        part.mElement = i;
+        if (kind == "Wheel")
+        {
+            Vector3 direction(get("directionX", 0.0f), get("directionY", 0.0f), get("directionZ", 0.0f));
+            float radius = get("wheelRadius", 0.02f);
+            local.t = (position + direction * get("suspensionRestLength", 0.4f)) * sizeScale;
+            part.mHalfSize = Vector3(radius, radius * 0.5f, radius) * sizeScale;
+        }
+        else
+        {
+            Vector3 rotation(get("rotationX", 0.0f), get("rotationY", 0.0f), get("rotationZ", 0.0f));
+            float angle = DegreesToRadians(rotation.GetLength());
+            if (angle > 0.0f)
+                local.SetAxisAngle(rotation.GetNormalised(), angle);
+            local.t = position * sizeScale;
+            Vector3 extents(get("extentsX", 0.0f), get("extentsY", 0.0f), get("extentsZ", 0.0f));
+            part.mHalfSize = PickableHalfSize(extents * sizeScale);
+        }
+        part.mTM = local * aeroplaneTM;
+        parts.push_back(part);
+    }
+
+    // Engines, as a flat box around the propeller disc, or a small box at a jet
     for (const Engine* engine : physics->GetEngines())
     {
         PartBox part;
@@ -93,8 +129,17 @@ std::vector<PartBox> CollectParts(const Aeroplane& aeroplane, const XmlText& xml
         if (part.mElement < 0)
             continue;
         part.mTM = engine->GetTM();
-        float radius = std::max(engine->GetRadius(), 0.02f);
-        part.mHalfSize = Vector3(radius * 0.2f, radius, radius);
+        if (xml.GetElement(part.mElement).mName == "JetEngine")
+        {
+            // A jet has no disc (its radius is FLT_MAX, to mean that), so just mark where the thrust acts
+            float size = 0.03f * sizeScale;
+            part.mHalfSize = Vector3(size, size, size);
+        }
+        else
+        {
+            float radius = std::max(engine->GetRadius(), 0.02f);
+            part.mHalfSize = Vector3(radius * 0.2f, radius, radius);
+        }
         parts.push_back(part);
     }
     return parts;

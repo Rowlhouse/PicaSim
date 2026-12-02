@@ -373,18 +373,7 @@ int XmlText::AddElement(int parent, const std::string& name, const AttributeValu
             indent = LineIndent(p.mStart) + "  ";
     }
 
-    std::string elementText = indent + "<" + name;
-    if (attributes.empty())
-    {
-        elementText += " />";
-    }
-    else
-    {
-        for (const auto& attribute : attributes)
-            elementText += mNewline + indent + "  " + attribute.first + "=\"" +
-                EncodeEntities(attribute.second, '"') + "\"";
-        elementText += mNewline + indent + "/>";
-    }
+    std::string elementText = MakeElementText(indent, name, attributes);
 
     size_t insertAt;
     std::string insertion;
@@ -429,6 +418,48 @@ int XmlText::AddElement(int parent, const std::string& name, const AttributeValu
         }
     }
 
+    size_t elementStart = insertAt + insertion.find('<');
+    Replace(insertAt, insertAt, insertion);
+    for (size_t i = 0 ; i != mElements.size() ; ++i)
+    {
+        if (mElements[i].mStart == elementStart)
+            return (int) i;
+    }
+    return -1;
+}
+
+//======================================================================================================================
+std::string XmlText::MakeElementText(const std::string& indent, const std::string& name,
+    const AttributeValues& attributes) const
+{
+    std::string elementText = indent + "<" + name;
+    if (attributes.empty())
+        return elementText + " />";
+    for (const auto& attribute : attributes)
+        elementText += mNewline + indent + "  " + attribute.first + "=\"" + EncodeEntities(attribute.second, '"') + "\"";
+    return elementText + mNewline + indent + "/>";
+}
+
+//======================================================================================================================
+int XmlText::InsertElementAfter(int sibling, const std::string& name, const AttributeValues& attributes)
+{
+    const Element& s = mElements[sibling];
+    std::string elementText = MakeElementText(LineIndent(s.mStart), name, attributes);
+    size_t insertAt;
+    std::string insertion;
+    if (OnlySpaceBefore(s.mStart) && OnlySpaceAfter(s.mEnd))
+    {
+        // On lines of its own, after a blank line
+        insertAt = NextLineStart(s.mEnd);
+        if (insertAt == mText.size() && (mText.empty() || mText.back() != '\n'))
+            insertion += mNewline;
+        insertion += mNewline + elementText + mNewline;
+    }
+    else
+    {
+        insertAt = s.mEnd;
+        insertion = " " + elementText;
+    }
     size_t elementStart = insertAt + insertion.find('<');
     Replace(insertAt, insertAt, insertion);
     for (size_t i = 0 ; i != mElements.size() ; ++i)

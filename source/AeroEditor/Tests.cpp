@@ -5,6 +5,7 @@
 
 #include "tinyxml.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -239,6 +240,28 @@ public:
             {
                 xml.RemoveElement(added);
                 CheckAgainstTinyXml(xml, "removing an added element");
+            }
+            xml.Parse(mOriginal, error);
+        }
+
+        // Add a new element straight after each element
+        for (int e = 0 ; e != xml.GetNumElements() ; ++e)
+        {
+            int count = xml.GetNumElements();
+            int parent = xml.GetElement(e).mParent;
+            int added = xml.InsertElementAfter(e, "TestElement", {{"name", "Test"}, {"mass", "0.5"}});
+            CheckAgainstTinyXml(xml, "inserting an element");
+            std::vector<int> siblings = parent >= 0 ? xml.GetElement(parent).mChildren : xml.GetRoots();
+            auto it = std::find(siblings.begin(), siblings.end(), e);
+            if (added < 0 || xml.GetElement(added).mName != "TestElement" || xml.GetElement(added).mParent != parent ||
+                xml.GetNumElements() != count + 1 || it == siblings.end() || it + 1 == siblings.end() || it[1] != added)
+            {
+                Fail("inserting an element after <" + xml.GetElement(e).mName + ">: it isn't where it should be");
+            }
+            else
+            {
+                xml.RemoveElement(added);
+                CheckAgainstTinyXml(xml, "removing an inserted element");
             }
             xml.Parse(mOriginal, error);
         }

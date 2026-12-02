@@ -18,7 +18,7 @@ struct PartBox
     Vector3   mHalfSize;  ///< Half the size along each of its axes
 };
 
-/// The boxes of the wings, fuselages and engines
+/// The boxes of the wings, fuselages, shapes, crash shapes, wheels and engines
 std::vector<PartBox> CollectParts(const Aeroplane& aeroplane, const XmlText& xml);
 
 /// Returns the element of the nearest part the ray hits, or -1

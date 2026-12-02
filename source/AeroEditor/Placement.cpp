@@ -14,11 +14,12 @@ bool IsTrue(const std::string* value)
 }
 
 //======================================================================================================================
-/// The attributes that mirror flips
+/// The attributes that mirror flips, as in Wing::Init
 bool MirrorFlips(const std::string& attribute)
 {
-    return attribute == "positionY" || attribute == "rotationX" || attribute == "rotationZ" ||
-        attribute == "roll" || attribute == "yaw";
+    return attribute == "positionY" || attribute == "extentsY" || attribute == "rotationX" ||
+        attribute == "rotationZ" || attribute == "shadowY" || attribute == "roll" || attribute == "yaw" ||
+        attribute == "controlPerChannel0" || attribute == "controlPerChannel2";
 }
 }
 
@@ -74,4 +75,47 @@ std::string FormatNumber(float value)
     while (s.size() > 3 && s.back() == '0' && s[s.size() - 2] != '.')
         s.pop_back();
     return s;
+}
+
+//======================================================================================================================
+Transform GetPartTransform(const XmlText& xml, int element, float scale)
+{
+    auto get = [&](const char* name) {return GetEffectiveFloat(xml, element, name, 0.0f);};
+    Vector3 rotation(get("rotationX"), get("rotationY"), get("rotationZ"));
+    float angle = DegreesToRadians(rotation.GetLength());
+    btVector3 axis = angle > 0.0f ? Vector3ToBulletVector3(rotation.GetNormalised()) : btVector3(1, 0, 0);
+    btMatrix3x3 basis(btQuaternion(axis, angle));
+    float roll = get("roll"), pitch = get("pitch"), yaw = get("yaw");
+    if (roll != 0.0f || pitch != 0.0f || yaw != 0.0f)
+    {
+        btMatrix3x3 euler;
+        euler.setEulerZYX(DegreesToRadians(roll), DegreesToRadians(pitch), DegreesToRadians(yaw));
+        basis = basis * euler;
+    }
+    Vector3 position(get("positionX"), get("positionY"), get("positionZ"));
+    return BulletTransformToTransform(btTransform(basis, Vector3ToBulletVector3(position * scale)));
+}
+
+//======================================================================================================================
+bool SetPartOrientation(XmlText& xml, int element, const Transform& orientation)
+{
+    auto get = [&](const char* name) {return GetEffectiveFloat(xml, element, name, 0.0f);};
+    btMatrix3x3 euler;
+    euler.setEulerZYX(DegreesToRadians(get("roll")), DegreesToRadians(get("pitch")), DegreesToRadians(get("yaw")));
+    btMatrix3x3 rotation = TransformToBulletTransform(orientation).getBasis() * euler.transpose();
+    btQuaternion q;
+    rotation.getRotation(q);
+    float angle = q.getAngle();
+    Vector3 axisAngle(0, 0, 0);
+    if (angle > 1e-6f)
+    {
+        // The shortest way round
+        if (angle > PI)
+            angle -= 2.0f * PI;
+        axisAngle = BulletVector3ToVector3(q.getAxis()) * RadiansToDegrees(angle);
+    }
+    bool changed = SetEffectiveFloat(xml, element, "rotationX", axisAngle.x);
+    changed = SetEffectiveFloat(xml, element, "rotationY", axisAngle.y) || changed;
+    changed = SetEffectiveFloat(xml, element, "rotationZ", axisAngle.z) || changed;
+    return changed;
 }

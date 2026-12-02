@@ -797,6 +797,18 @@ void AeroplaneGraphics::RenderUpdateComponents(Viewport* viewport, int renderLev
     glDisableVertexAttribArray(modelShader->a_colour);
 
     esSetLighting(modelShader->lightShaderInfo);
+    if (renderLevel == RENDER_LEVEL_TERRAIN_SHADOW)
+    {
+        // The shadow is a flat silhouette, so light it with just ambient (as RenderModel does when it forces the
+        // colour). Otherwise the faces turned to the sun come out lighter, and the shadow looks weak and patchy.
+        for (int i = 0 ; i != 5 ; ++i)
+        {
+            float ambient = i == 0 ? 1.0f : 0.0f;
+            glUniform4f(modelShader->lightShaderInfo[i].u_lightAmbientColour, ambient, ambient, ambient, 1.0f);
+            glUniform4f(modelShader->lightShaderInfo[i].u_lightDiffuseColour, 0.0f, 0.0f, 0.0f, 1.0f);
+            glUniform4f(modelShader->lightShaderInfo[i].u_lightSpecularColour, 0.0f, 0.0f, 0.0f, 1.0f);
+        }
+    }
 
     Transform aeroplaneTM = mAeroplane->GetTransform();
     for (Boxes::iterator it = mBoxes.begin() ; it != mBoxes.end() ; ++it)
