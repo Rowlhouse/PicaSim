@@ -1,3 +1,9 @@
+Version 1.8.0
+- Add AeroEditor, an editor for aeroplanes, installed alongside PicaSim on Windows, Linux and macOS (search for PicaSim AeroEditor, or on Linux run the AppImage with --aeroeditor). It shows an aeroplane's model and physics parts in 3D, lets you move, rotate and resize the parts, and explains every setting
+- AeroEditor also shows how an aeroplane will fly, using PicaSim's own flight model: its lift, drag and stability in a wind tunnel, where it trims, and its glide polar
+- Describe every setting in the aeroplane files, in AeroEditor's help and in docs/AeroplaneXML.md on GitHub
+- When Aeroplane render is set to Components or Both, the control surfaces now move, and the wheels show their suspension and steering
+
 Version 1.7.0
 - Fix aeroplanes not being drawn, apart from parts like the landing gear, on some older graphics cards (thanks fossFriend for reporting and testing)
 - Fix user-made aeroplanes not loading. Files in UserData and UserSettings are now found in the user directory
