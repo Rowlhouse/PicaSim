@@ -510,16 +510,20 @@ if(PICASIM_BUILD_AEROEDITOR AND NOT ANDROID AND NOT IOS)
     set(IMGUIZMO_DIR ${CMAKE_SOURCE_DIR}/third_party/ImGuizmo/src)
     # ImPlot (MIT) draws the graphs
     set(IMPLOT_DIR ${CMAKE_SOURCE_DIR}/third_party/implot)
+    # WIN32_RESOURCES gives it PicaSim's icon on Windows
     add_executable(AeroEditor ${AEROEDITOR_SOURCES} ${IMGUIZMO_DIR}/ImGuizmo.cpp
-        ${IMPLOT_DIR}/implot.cpp ${IMPLOT_DIR}/implot_items.cpp)
+        ${IMPLOT_DIR}/implot.cpp ${IMPLOT_DIR}/implot_items.cpp ${WIN32_RESOURCES})
     picasim_game_target_settings(AeroEditor)
     target_include_directories(AeroEditor PRIVATE ${CMAKE_SOURCE_DIR}/source/AeroEditor ${IMGUIZMO_DIR} ${IMPLOT_DIR})
     target_link_libraries(AeroEditor PRIVATE PicaSimCore OpenGL::GL)
     set_target_properties(AeroEditor PROPERTIES WIN32_EXECUTABLE FALSE)
-    # Fonts that only the editor uses, kept out of data/ (which goes into the mobile apps), next to the program
+    # Fonts that only the editor uses, kept out of data/ (which goes into the mobile apps), and the settings reference
+    # that its help and tooltips come from, next to the program
     add_custom_command(TARGET AeroEditor POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/AeroEditor
             $<TARGET_FILE_DIR:AeroEditor>/AeroEditorResources
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/docs/AeroplaneXML.md
+            $<TARGET_FILE_DIR:AeroEditor>/AeroEditorResources/AeroplaneXML.md
         COMMENT "Copying AeroEditor's resources")
 endif()
 
@@ -552,6 +556,19 @@ if(NOT ANDROID AND NOT IOS)
     install(TARGETS PicaSim
         RUNTIME DESTINATION .
     )
+
+    # AeroEditor goes beside PicaSim and uses the same data, with its own fonts in AeroEditorResources
+    if(TARGET AeroEditor)
+        install(TARGETS AeroEditor
+            RUNTIME DESTINATION .
+        )
+        install(DIRECTORY ${CMAKE_SOURCE_DIR}/resources/AeroEditor/
+            DESTINATION AeroEditorResources
+        )
+        install(FILES ${CMAKE_SOURCE_DIR}/docs/AeroplaneXML.md
+            DESTINATION AeroEditorResources
+        )
+    endif()
 
     # Parse packaging_excludes.txt for install rules
     set(_excludes_file "${CMAKE_SOURCE_DIR}/packaging_excludes.txt")

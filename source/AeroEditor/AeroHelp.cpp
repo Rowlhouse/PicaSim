@@ -1,4 +1,5 @@
 #include "AeroHelp.h"
+#include "Theme.h"
 
 #include <fstream>
 #include <regex>
@@ -95,13 +96,15 @@ const SettingHelp* ElementHelp::GetSetting(const std::string& attribute) const
 //======================================================================================================================
 bool AeroHelp::Load()
 {
+    // The source tree's docs first, when running from data/, then the copy beside the program
     const char* places[] = {"../docs/AeroplaneXML.md", "docs/AeroplaneXML.md", "AeroplaneXML.md"};
     for (const char* place : places)
     {
         if (LoadFile(place))
             return true;
     }
-    return false;
+    std::string installed = FindEditorResource("AeroplaneXML.md");
+    return !installed.empty() && LoadFile(installed);
 }
 
 //======================================================================================================================

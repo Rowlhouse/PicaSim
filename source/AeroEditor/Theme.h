@@ -3,6 +3,8 @@
 
 #include "imgui.h"
 
+#include <string>
+
 //======================================================================================================================
 /// The editor's look: colours, spacing and shapes for ImGui and ImPlot. The dark and light themes use PicaSim's own
 /// teal-blue accent (from PicaStyle), so the editor looks like part of PicaSim. The original ImGui look is kept as
@@ -16,6 +18,10 @@ enum EditorTheme
 };
 
 const char* GetThemeName(EditorTheme theme);
+
+/// The path to one of the editor's own files (its fonts and the settings reference), which are in
+/// AeroEditorResources next to the program when it's built or installed. Empty if it isn't found.
+std::string FindEditorResource(const char* name);
 
 /// Loads the editor's fonts: PicaSim's regular font, and a semibold one for headings, both with the icons (Icons.h)
 /// merged in. scale is the size multiplier for the screen's DPI.

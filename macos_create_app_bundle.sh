@@ -2,6 +2,8 @@
 # Script to create a .app bundle of PicaSim for macOS. 
 # It packages only the architecture built on the current machine; the 
 # universal merge happens in the GitHub Action workflow.
+# If AeroEditor was installed too, it also creates AeroEditor.app beside PicaSim.app. That holds only the editor and
+# its fonts, and uses the data inside PicaSim.app, so the two should be kept in the same folder (such as Applications).
 # Usage: ./macos_create_app_bundle.sh [source_dir] [output_dir]
 
 set -e
@@ -130,3 +132,100 @@ echo "APPL????" > "$CONTENTS/PkgInfo"
 echo "✓ Bundle created successfully!"
 echo "You can launch the app with: open $APP_BUNDLE"
 echo "Or double-click $APP_BUNDLE in Finder"
+
+# ----------------------------------------------------------------------------------------------------------------------
+# AeroEditor.app
+# ----------------------------------------------------------------------------------------------------------------------
+if [ ! -f "$SOURCE_DIR/AeroEditor" ]; then
+    echo "AeroEditor isn't in $SOURCE_DIR, so there's no AeroEditor.app"
+    exit 0
+fi
+
+EDITOR_BUNDLE="$OUTPUT_DIR/AeroEditor.app"
+EDITOR_CONTENTS="$EDITOR_BUNDLE/Contents"
+EDITOR_MACOS_DIR="$EDITOR_CONTENTS/MacOS"
+EDITOR_RESOURCES_DIR="$EDITOR_CONTENTS/Resources"
+
+echo "Creating AeroEditor.app..."
+rm -rf "$EDITOR_BUNDLE"
+mkdir -p "$EDITOR_MACOS_DIR"
+mkdir -p "$EDITOR_RESOURCES_DIR"
+
+cp "$SOURCE_DIR/AeroEditor" "$EDITOR_MACOS_DIR/AeroEditor"
+chmod +x "$EDITOR_MACOS_DIR/AeroEditor"
+# The editor looks for its fonts in AeroEditorResources, beside where SDL says the program is (Resources in a bundle)
+cp -r "$SOURCE_DIR/AeroEditorResources" "$EDITOR_RESOURCES_DIR/"
+if [ -f "$ICNS_FILE" ]; then
+    cp "$ICNS_FILE" "$EDITOR_RESOURCES_DIR/"
+fi
+if [ -f "$SOURCE_DIR/LICENSE.txt" ]; then
+    cp "$SOURCE_DIR/LICENSE.txt" "$EDITOR_RESOURCES_DIR/"
+fi
+
+# The launcher finds PicaSim.app, and runs the editor in its data folder
+cat > "$EDITOR_MACOS_DIR/AeroEditor-launcher" << 'EOF'
+#!/bin/bash
+# Launcher script for AeroEditor
+# AeroEditor uses PicaSim's data, so it finds PicaSim.app (beside this app, in Applications, or by asking Spotlight
+# for its bundle identifier), and runs the editor in its Resources folder
+
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+EDITOR_APP="$( cd "$SCRIPT_DIR/../.." && pwd )"
+DATA_DIR=""
+for APP in "$(dirname "$EDITOR_APP")/PicaSim.app" "/Applications/PicaSim.app" "$HOME/Applications/PicaSim.app"; do
+    if [ -d "$APP/Contents/Resources/SystemData" ]; then
+        DATA_DIR="$APP/Contents/Resources"
+        break
+    fi
+done
+if [ -z "$DATA_DIR" ]; then
+    APP="$(mdfind "kMDItemCFBundleIdentifier == 'com.peterchristian.picasim'" 2>/dev/null | head -1)"
+    if [ -n "$APP" ] && [ -d "$APP/Contents/Resources/SystemData" ]; then
+        DATA_DIR="$APP/Contents/Resources"
+    fi
+fi
+if [ -z "$DATA_DIR" ]; then
+    osascript -e 'display alert "AeroEditor can'"'"'t find PicaSim" message "AeroEditor uses PicaSim'"'"'s aeroplanes and data. Put AeroEditor in the same folder as PicaSim (such as Applications), and open it again."' >/dev/null 2>&1
+    exit 1
+fi
+
+cd "$DATA_DIR"
+exec "$SCRIPT_DIR/AeroEditor" "$@"
+EOF
+chmod +x "$EDITOR_MACOS_DIR/AeroEditor-launcher"
+
+cat > "$EDITOR_CONTENTS/Info.plist" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>AeroEditor-launcher</string>
+    <key>CFBundleIconFile</key>
+    <string>PicaSim</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.peterchristian.picasim.aeroeditor</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>AeroEditor</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>$VERSION</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>10.13</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © $(date +%Y)</string>
+</dict>
+</plist>
+EOF
+echo "APPL????" > "$EDITOR_CONTENTS/PkgInfo"
+
+echo "✓ AeroEditor.app created beside PicaSim.app"

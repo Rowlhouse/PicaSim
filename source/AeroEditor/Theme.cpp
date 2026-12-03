@@ -16,21 +16,6 @@ ImFont* gBoldFont = nullptr;
 float   gBoldScale = 0.0f;   ///< Makes the semibold letters as tall as the regular ones, once measured
 
 //======================================================================================================================
-/// One of the editor's own files: next to the program when it's built or installed, or in the source tree when run
-/// from the data directory
-std::string FindEditorResource(const char* name)
-{
-    std::string beside = FileSystem::JoinPath(FileSystem::JoinPath(FileSystem::GetBasePath(), "AeroEditorResources"),
-        name);
-    if (FileSystem::Exists(beside))
-        return beside;
-    std::string source = std::string("../resources/AeroEditor/") + name;
-    if (FileSystem::Exists(source))
-        return source;
-    return "";
-}
-
-//======================================================================================================================
 /// Keeps a measured ratio sensible, in case the measurement goes wrong
 float ClampRatio(float ratio)
 {
@@ -226,6 +211,21 @@ void SetPlotStyle(const Palette* p)
     c[ImPlotCol_Selection] = p->mAccentBright;
     c[ImPlotCol_Crosshairs] = p->mTextDim;
 }
+}
+
+//======================================================================================================================
+/// One of the editor's own files: next to the program when it's built or installed, or in the source tree when run
+/// from the data directory
+std::string FindEditorResource(const char* name)
+{
+    std::string beside = FileSystem::JoinPath(FileSystem::JoinPath(FileSystem::GetBasePath(), "AeroEditorResources"),
+        name);
+    if (FileSystem::Exists(beside))
+        return beside;
+    std::string source = std::string("../resources/AeroEditor/") + name;
+    if (FileSystem::Exists(source))
+        return source;
+    return "";
 }
 
 //======================================================================================================================

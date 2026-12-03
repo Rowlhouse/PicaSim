@@ -1,6 +1,7 @@
 #!/bin/bash
 # Helper for macOS signing + notarization via CLI.
 # - Assumes dist/PicaSim.app exists (single-arch or universal via GitHub Actions).
+# - Signs dist/AeroEditor.app too, if it's there, and it goes in the same DMG.
 # - Requires Developer ID certs already created via Xcode; paid account needed.
 # - One-time setup: xcrun notarytool store-credentials "picasim-profile"
 set -e
@@ -21,11 +22,17 @@ DMG_FILE="dist/PicaSim-${VERSION}.dmg"
 # Check certs in keychain; need "Developer ID Application"
 security find-identity -v -p codesigning
 
-# Sign .app
-codesign --force --deep --options runtime --timestamp --sign "$PICASIM_MACOS_CERT" dist/PicaSim.app
+# The apps to sign: PicaSim, and AeroEditor if it was made
+APPS="dist/PicaSim.app"
+if [ -d "dist/AeroEditor.app" ]; then
+    APPS="$APPS dist/AeroEditor.app"
+fi
 
-# Verify .app signature
-codesign --verify --deep --strict --verbose=2 dist/PicaSim.app
+# Sign each .app, and verify its signature
+for APP in $APPS; do
+    codesign --force --deep --options runtime --timestamp --sign "$PICASIM_MACOS_CERT" "$APP"
+    codesign --verify --deep --strict --verbose=2 "$APP"
+done
 
 # Create DMG from app
 ./macos_create_dmg.sh dist/PicaSim.app dist
@@ -39,8 +46,8 @@ xcrun notarytool submit "$DMG_FILE" --keychain-profile "picasim-profile" --wait
 # Staple ticket to DMG
 xcrun stapler staple "$DMG_FILE"
 
-# Optionally staple the app for standalone testing
-xcrun stapler staple dist/PicaSim.app
-
-# Final Gatekeeper check
-spctl --assess --type open --context context:primary-signature --verbose dist/PicaSim.app
+# Optionally staple the apps for standalone testing, and do a final Gatekeeper check
+for APP in $APPS; do
+    xcrun stapler staple "$APP"
+    spctl --assess --type open --context context:primary-signature --verbose "$APP"
+done

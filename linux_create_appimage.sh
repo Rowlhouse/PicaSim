@@ -10,6 +10,9 @@
 #   - appimagetool (downloaded automatically if not found)
 #   - Built PicaSim binary in <build_dir>/Release/PicaSim
 #   - data/ directory in project root
+#
+# If AeroEditor was built too (<build_dir>/Release/AeroEditor), it goes in the same AppImage, and runs with:
+#   ./PicaSim-<version>-<arch>.AppImage --aeroeditor
 
 set -e
 
@@ -66,6 +69,17 @@ mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 cp "$BINARY" "$APPDIR/usr/bin/PicaSim"
 chmod +x "$APPDIR/usr/bin/PicaSim"
 
+# Copy AeroEditor, if it was built, with its fonts and the settings reference beside it
+EDITOR_BINARY="$BUILD_DIR/Release/AeroEditor"
+if [ -f "$EDITOR_BINARY" ]; then
+    echo "Including AeroEditor..."
+    cp "$EDITOR_BINARY" "$APPDIR/usr/bin/AeroEditor"
+    chmod +x "$APPDIR/usr/bin/AeroEditor"
+    mkdir -p "$APPDIR/usr/bin/AeroEditorResources"
+    cp -r "$SCRIPT_DIR/resources/AeroEditor/." "$APPDIR/usr/bin/AeroEditorResources/"
+    cp "$SCRIPT_DIR/docs/AeroplaneXML.md" "$APPDIR/usr/bin/AeroEditorResources/"
+fi
+
 # Copy data directory (excluding user data and large unnecessary files)
 echo "Copying data directory..."
 rsync -a --exclude='UserData/' --exclude='UserSettings/' \
@@ -89,12 +103,37 @@ Categories=Game;Simulation;
 Terminal=false
 EOF
 
-# Create AppRun script
+# AeroEditor is offered as an action on the menu entry (right-click it in most desktops)
+if [ -f "$APPDIR/usr/bin/AeroEditor" ]; then
+    cat >> "$APPDIR/PicaSim.desktop" << 'EOF'
+Actions=AeroEditor;
+
+[Desktop Action AeroEditor]
+Name=AeroEditor
+Exec=AppRun --aeroeditor
+EOF
+fi
+
+# Create AppRun script. It runs PicaSim, or AeroEditor when the first argument is --aeroeditor (or the AppImage is
+# run through a link whose name starts with AeroEditor). Both run from the data folder.
 cat > "$APPDIR/AppRun" << 'APPRUN'
 #!/bin/bash
 HERE="$(dirname "$(readlink -f "$0")")"
+PROGRAM=PicaSim
+if [ "$1" = "--aeroeditor" ]; then
+    PROGRAM=AeroEditor
+    shift
+else
+    case "$(basename "${ARGV0:-$0}")" in
+        AeroEditor*) PROGRAM=AeroEditor ;;
+    esac
+fi
+if [ ! -x "$HERE/usr/bin/$PROGRAM" ]; then
+    echo "$PROGRAM isn't in this AppImage" >&2
+    exit 1
+fi
 cd "$HERE/usr/share/picasim/data"
-exec "$HERE/usr/bin/PicaSim" "$@"
+exec "$HERE/usr/bin/$PROGRAM" "$@"
 APPRUN
 chmod +x "$APPDIR/AppRun"
 
