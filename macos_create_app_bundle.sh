@@ -2,7 +2,8 @@
 # Script to create a .app bundle of PicaSim for macOS. 
 # It packages only the architecture built on the current machine; the 
 # universal merge happens in the GitHub Action workflow.
-# If AeroEditor was installed too, it also creates AeroEditor.app beside PicaSim.app. That holds only the editor and
+# If AeroEditor was installed too, it also creates "PicaSim AeroEditor.app" beside PicaSim.app (named so that searching
+# for PicaSim finds it). That holds only the editor and
 # its fonts, and uses the data inside PicaSim.app, so the two should be kept in the same folder (such as Applications).
 # Usage: ./macos_create_app_bundle.sh [source_dir] [output_dir]
 
@@ -134,19 +135,19 @@ echo "You can launch the app with: open $APP_BUNDLE"
 echo "Or double-click $APP_BUNDLE in Finder"
 
 # ----------------------------------------------------------------------------------------------------------------------
-# AeroEditor.app
+# PicaSim AeroEditor.app
 # ----------------------------------------------------------------------------------------------------------------------
 if [ ! -f "$SOURCE_DIR/AeroEditor" ]; then
-    echo "AeroEditor isn't in $SOURCE_DIR, so there's no AeroEditor.app"
+    echo "AeroEditor isn't in $SOURCE_DIR, so there's no PicaSim AeroEditor.app"
     exit 0
 fi
 
-EDITOR_BUNDLE="$OUTPUT_DIR/AeroEditor.app"
+EDITOR_BUNDLE="$OUTPUT_DIR/PicaSim AeroEditor.app"
 EDITOR_CONTENTS="$EDITOR_BUNDLE/Contents"
 EDITOR_MACOS_DIR="$EDITOR_CONTENTS/MacOS"
 EDITOR_RESOURCES_DIR="$EDITOR_CONTENTS/Resources"
 
-echo "Creating AeroEditor.app..."
+echo "Creating PicaSim AeroEditor.app..."
 rm -rf "$EDITOR_BUNDLE"
 mkdir -p "$EDITOR_MACOS_DIR"
 mkdir -p "$EDITOR_RESOURCES_DIR"
@@ -211,6 +212,8 @@ cat > "$EDITOR_CONTENTS/Info.plist" << EOF
     <string>6.0</string>
     <key>CFBundleName</key>
     <string>AeroEditor</string>
+    <key>CFBundleDisplayName</key>
+    <string>PicaSim AeroEditor</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -228,4 +231,4 @@ cat > "$EDITOR_CONTENTS/Info.plist" << EOF
 EOF
 echo "APPL????" > "$EDITOR_CONTENTS/PkgInfo"
 
-echo "✓ AeroEditor.app created beside PicaSim.app"
+echo "✓ PicaSim AeroEditor.app created beside PicaSim.app"

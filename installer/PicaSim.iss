@@ -8,7 +8,7 @@
 #define MyAppPublisher "Rowlhouse"
 #define MyAppURL "http://www.rowlhouse.co.uk/PicaSim/"
 #define MyAppExeName "PicaSim.exe"
-#define MyEditorName "AeroEditor"
+#define MyEditorName "PicaSim AeroEditor"
 #define MyEditorExeName "AeroEditor.exe"
 
 ; Version directory name (matches CMake install dir)

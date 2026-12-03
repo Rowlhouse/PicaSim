@@ -125,16 +125,17 @@ jobs:
           file "dist-universal/PicaSim.app/Contents/MacOS/PicaSim"
           lipo -info "dist-universal/PicaSim.app/Contents/MacOS/PicaSim"
 
-          # AeroEditor.app, the same way, if it was made
-          if [ -d dist-arm64/AeroEditor.app ]; then
+          # PicaSim AeroEditor.app, the same way, if it was made
+          EDITOR="PicaSim AeroEditor.app"
+          if [ -d "dist-arm64/$EDITOR" ]; then
             echo "Creating universal binary for AeroEditor..."
-            cp -r dist-arm64/AeroEditor.app dist-universal/AeroEditor.app
-            lipo -create "dist-arm64/AeroEditor.app/Contents/MacOS/AeroEditor" \
-                 "dist-x86_64/AeroEditor.app/Contents/MacOS/AeroEditor" \
-                 -output "dist-universal/AeroEditor.app/Contents/MacOS/AeroEditor"
-            chmod +x "dist-universal/AeroEditor.app/Contents/MacOS/AeroEditor"
-            chmod +x "dist-universal/AeroEditor.app/Contents/MacOS/AeroEditor-launcher"
-            lipo -info "dist-universal/AeroEditor.app/Contents/MacOS/AeroEditor"
+            cp -r "dist-arm64/$EDITOR" "dist-universal/$EDITOR"
+            lipo -create "dist-arm64/$EDITOR/Contents/MacOS/AeroEditor" \
+                 "dist-x86_64/$EDITOR/Contents/MacOS/AeroEditor" \
+                 -output "dist-universal/$EDITOR/Contents/MacOS/AeroEditor"
+            chmod +x "dist-universal/$EDITOR/Contents/MacOS/AeroEditor"
+            chmod +x "dist-universal/$EDITOR/Contents/MacOS/AeroEditor-launcher"
+            lipo -info "dist-universal/$EDITOR/Contents/MacOS/AeroEditor"
           fi
       
       - name: Create universal DMG
