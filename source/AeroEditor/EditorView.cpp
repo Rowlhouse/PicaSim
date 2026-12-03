@@ -34,7 +34,7 @@ bool ToggleButton(const char* label, bool on)
 
 //======================================================================================================================
 EditorView::EditorView(EditorHost& host, KeyBindings& keys)
-    : mHost(host), mKeys(keys), mWidth(0), mHeight(0), mPivot(0, 0, 0), mYaw(-150.0f), mPitch(20.0f),
+    : mHost(host), mKeys(keys), mWidth(0), mHeight(0), mPivot(0, 0, 0), mYaw(DEFAULT_VIEW_YAW), mPitch(DEFAULT_VIEW_PITCH),
       mDistance(5.0f), mNavigating(false), mMoveSpeedShownUntil(0.0), mShowModel(true), mShowParts(false), mShowCoM(true), mShowSmoke(false),
       mShowShadow(true), mTool(TOOL_MOVE), mLocalAxes(true), mUsingGizmo(false)
 {
@@ -93,6 +93,18 @@ void EditorView::WriteSettings(ImGuiTextBuffer& buffer) const
 }
 
 //======================================================================================================================
+const EditorView::ViewInfo EditorView::VIEWS[NUM_VIEWS] = {
+    {"Default view", KeyBindings::VIEW_DEFAULT, DEFAULT_VIEW_YAW, DEFAULT_VIEW_PITCH},
+    {"Front", KeyBindings::VIEW_FRONT, 180.0f, 0.0f},
+    {"Back", KeyBindings::VIEW_BACK, 0.0f, 0.0f},
+    {"Left", KeyBindings::VIEW_LEFT, -90.0f, 0.0f},
+    {"Right", KeyBindings::VIEW_RIGHT, 90.0f, 0.0f},
+    // From above and below, the nose points to the right, as it does from the right
+    {"Top", KeyBindings::VIEW_TOP, 90.0f, 89.0f},
+    {"Bottom", KeyBindings::VIEW_BOTTOM, 90.0f, -89.0f},
+};
+
+//======================================================================================================================
 Vector3 EditorView::GetDirection() const
 {
     float yaw = DegreesToRadians(mYaw);
@@ -114,11 +126,24 @@ void EditorView::Focus(const Vector3& centre, float size, bool resetDirection)
 {
     if (resetDirection)
     {
-        mYaw = -150.0f;
-        mPitch = 20.0f;
+        mYaw = DEFAULT_VIEW_YAW;
+        mPitch = DEFAULT_VIEW_PITCH;
     }
     mPivot = centre;
-    mDistance = std::max(size, 0.05f) * 1.6f;
+    // The default view comes in closer than focusing does, so the aeroplane fills the view
+    mDistance = std::max(size, 0.05f) * (resetDirection ? DEFAULT_VIEW_DISTANCE : 1.6f);
+}
+
+//======================================================================================================================
+void EditorView::LookFrom(ViewDirection direction, const Vector3& aeroplaneCentre, float aeroplaneSize)
+{
+    if (direction == VIEW_DEFAULT)
+    {
+        Focus(aeroplaneCentre, aeroplaneSize, true);
+        return;
+    }
+    mYaw = VIEWS[direction].mYaw;
+    mPitch = VIEWS[direction].mPitch;
 }
 
 //======================================================================================================================
@@ -233,10 +258,28 @@ void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre,
         rebuild = true;
     }
     ImGui::SetItemTooltip("Shows the aeroplane's smoke, with the air blowing past at %.0f m/s", airflowSpeed);
-    sameLineIfFits(ICON_RESET_VIEW " Reset view", groupGap);
-    if (ImGui::Button(ICON_RESET_VIEW " Reset view"))
-        Focus(aeroplaneCentre, aeroplaneSize, true);
-    ImGui::SetItemTooltip("Looks at the whole aeroplane from the front left");
+    // The default view, with the other directions in a menu beside it
+    sameLineIfFits(ICON_DEFAULT_VIEW " Default view", groupGap + ImGui::GetFrameHeight());
+    if (ImGui::Button(ICON_DEFAULT_VIEW " Default view"))
+        LookFrom(VIEW_DEFAULT, aeroplaneCentre, aeroplaneSize);
+    snprintf(tooltip, sizeof(tooltip), "Looks at the whole aeroplane from the front right, a little above (%s)",
+        mKeys.GetKeysText(KeyBindings::VIEW_DEFAULT));
+    ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::SameLine(0.0f, 1.0f);
+    if (ImGui::ArrowButton("##views", ImGuiDir_Down))
+        ImGui::OpenPopup("Views");
+    ImGui::SetItemTooltip("Look from the front, back, sides, top or bottom");
+    if (ImGui::BeginPopup("Views"))
+    {
+        for (int i = 0 ; i != NUM_VIEWS ; ++i)
+        {
+            if (i == 1)
+                ImGui::Separator();
+            if (ImGui::MenuItem(VIEWS[i].mName, mKeys.GetKeysText(VIEWS[i].mAction)))
+                LookFrom((ViewDirection) i, aeroplaneCentre, aeroplaneSize);
+        }
+        ImGui::EndPopup();
+    }
 }
 
 //======================================================================================================================
@@ -245,6 +288,12 @@ bool EditorView::Draw(const Vector3& aeroplaneCentre, float aeroplaneSize, float
 {
     bool rebuild = false;
     DrawToolbar(airflowSpeed, aeroplaneCentre, aeroplaneSize, rebuild);
+
+    for (int i = 0 ; i != NUM_VIEWS ; ++i)
+    {
+        if (mKeys.Pressed(VIEWS[i].mAction))
+            LookFrom((ViewDirection) i, aeroplaneCentre, aeroplaneSize);
+    }
 
     // Focus on the selected parts, or the whole aeroplane
     if (mKeys.Pressed(KeyBindings::FOCUS))

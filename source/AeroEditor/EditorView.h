@@ -2,13 +2,13 @@
 #define EDITORVIEW_H
 
 #include "Framework.h"
+#include "KeyBindings.h"
 #include "Parts.h"
 
 #include <memory>
 
 class EditorHost;
 class FrameBufferObject;
-class KeyBindings;
 struct ImGuiTextBuffer;
 struct ImVec2;
 
@@ -44,6 +44,12 @@ public:
 
     /// Looks at the point, at a distance that shows something of this size. resetDirection looks from the front left.
     void Focus(const Vector3& centre, float size, bool resetDirection);
+
+    /// The directions the view can be set to look from, with keys and a menu
+    enum ViewDirection {VIEW_DEFAULT, VIEW_FRONT, VIEW_BACK, VIEW_LEFT, VIEW_RIGHT, VIEW_TOP, VIEW_BOTTOM, NUM_VIEWS};
+    /// The default view looks at the whole aeroplane. The others turn the camera to look from that direction, at
+    /// what it's looking at now.
+    void LookFrom(ViewDirection direction, const Vector3& aeroplaneCentre, float aeroplaneSize);
 
     /// The aeroplane's 3D models (from its Graphics/Model elements) and which one is showing, for the toolbar.
     /// Choosing another one asks for the aeroplane to be rebuilt, and GetChosenModel then gives it.
@@ -94,6 +100,20 @@ private:
     int   mWidth;
     int   mHeight;
     int   mRenderWidth = 0;   ///< The size it's drawn at, which can be bigger than it's shown
+
+    /// The default view looks from the front right and a little above, so the nose points down and to the right
+    static constexpr float DEFAULT_VIEW_YAW = 125.0f;
+    static constexpr float DEFAULT_VIEW_PITCH = 35.0f;
+    static constexpr float DEFAULT_VIEW_DISTANCE = 1.05f;   ///< As a multiple of the aeroplane's size
+
+    struct ViewInfo
+    {
+        const char*         mName;
+        KeyBindings::Action mAction;
+        float               mYaw;
+        float               mPitch;
+    };
+    static const ViewInfo VIEWS[NUM_VIEWS];
 
     /// The camera looks at the pivot, from mDistance away. Orbiting and zooming are about the pivot.
     Vector3 mPivot;

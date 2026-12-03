@@ -19,7 +19,7 @@
 #define ICON_SHADOW           "\xee\x8a\x99" // sun-dim: The shadow
 #define ICON_MASS_BOX         "\xee\x94\xb0" // weight: The box with the same mass and inertia
 #define ICON_SMOKE            "\xee\x86\xb0" // wind: Smoke
-#define ICON_RESET_VIEW       "\xee\x85\x88" // rotate-ccw: Resetting the view
+#define ICON_DEFAULT_VIEW     "\xee\x83\xb5" // house: The default view
 #define ICON_FOLDER           "\xee\x83\x97" // folder: A section of the file
 #define ICON_FOLDER_OPEN      "\xee\x89\x87" // folder-open: An open section, and opening files
 #define ICON_SETTINGS         "\xee\x89\x85" // settings-2: General settings, such as Dynamics
