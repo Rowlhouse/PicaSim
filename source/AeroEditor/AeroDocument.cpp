@@ -3,6 +3,7 @@
 #include "Platform.h"
 
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -52,6 +53,20 @@ AeroDocument::AeroDocument() : mChangeCount(0)
 std::string AeroDocument::ResolvePath(const std::string& path)
 {
     return FileSystem::FindPath(path);
+}
+
+//======================================================================================================================
+std::string AeroDocument::GetFullPath(const std::string& path)
+{
+    // UserData and UserSettings are in the user directory, even for a file that isn't there yet
+    std::string resolved = ResolvePath(path);
+    if (resolved == path && (StartsWith(path, "UserData/") || StartsWith(path, "UserSettings/")))
+        resolved = FileSystem::GetPrefPath() + path;
+    std::error_code error;
+    std::filesystem::path full = std::filesystem::absolute(std::filesystem::u8path(resolved), error);
+    if (error)
+        return resolved;
+    return full.lexically_normal().make_preferred().u8string();
 }
 
 //======================================================================================================================

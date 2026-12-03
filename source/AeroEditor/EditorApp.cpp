@@ -52,6 +52,30 @@ bool EndsWith(const std::string& s, const std::string& suffix)
 }
 
 //======================================================================================================================
+/// Labelled full paths, one per row, wrapped if they're wider than the window when wrap is set
+void DrawPaths(const char* id, const std::vector<std::pair<const char*, std::string>>& rows, bool wrap = true)
+{
+    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingFixedFit))
+        return;
+    ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed);
+    ImGui::TableSetupColumn("path", ImGuiTableColumnFlags_WidthStretch);
+    for (const auto& row : rows)
+    {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("%s", row.first);
+        ImGui::TableNextColumn();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        if (wrap)
+            ImGui::TextWrapped("%s", row.second.c_str());
+        else
+            ImGui::TextUnformatted(row.second.c_str());
+        ImGui::PopStyleColor();
+    }
+    ImGui::EndTable();
+}
+
+//======================================================================================================================
 std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {return (char) tolower(c);});
@@ -712,7 +736,11 @@ void EditorApp::DrawMenuBar()
                 }
                 if (ImGui::MenuItem((label + "##" + path).c_str()))
                     chosen = path;
-                ImGui::SetItemTooltip("%s", path.c_str());
+                if (ImGui::BeginItemTooltip())
+                {
+                    ImGui::TextUnformatted(AeroDocument::GetFullPath(path).c_str());
+                    ImGui::EndTooltip();
+                }
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Clear the List"))
@@ -815,7 +843,15 @@ void EditorApp::DrawMenuBar()
     if (mDocument.IsOpen())
     {
         ImGui::Separator();
-        ImGui::TextDisabled("%s%s", mDocument.GetAeroplanePath().c_str(), mDocument.IsModified() ? " (changed)" : "");
+        ImGui::TextDisabled("%s%s", AeroDocument::GetFullPath(mDocument.GetAeroplanePath()).c_str(),
+            mDocument.IsModified() ? " (changed)" : "");
+        if (ImGui::BeginItemTooltip())
+        {
+            ImGui::Text("Aeroplane: %s", AeroDocument::GetFullPath(mDocument.GetAeroplanePath()).c_str());
+            if (mDocument.HasSettings())
+                ImGui::Text("Settings: %s", AeroDocument::GetFullPath(mDocument.GetSettingsPath()).c_str());
+            ImGui::EndTooltip();
+        }
     }
     ImGui::EndMainMenuBar();
 }
@@ -1602,13 +1638,17 @@ void EditorApp::DrawOpenWindow()
         mOpenSelection = -1;
         ImGui::OpenPopup(title);
     }
-    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 36, ImGui::GetFontSize() * 30), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 44, ImGui::GetFontSize() * 30), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     bool open = true;
     std::string toOpen;
     if (ImGui::BeginPopupModal(title, &open))
     {
         const ImGuiStyle& style = ImGui::GetStyle();
+        // Where the aeroplanes are listed from
+        DrawPaths("folders", {
+            {"Supplied", AeroDocument::GetFullPath("SystemSettings/Aeroplane/")},
+            {"User", AeroDocument::GetFullPath(Platform::GetUserSettingsPath() + "Aeroplane/")}});
         ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 6);
         if (ImGui::IsWindowAppearing())
             ImGui::SetKeyboardFocusHere();
@@ -1645,7 +1685,12 @@ void EditorApp::DrawOpenWindow()
                     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                         toOpen = entry.mPath;
                 }
-                ImGui::SetItemTooltip("%s\n%s", entry.mPath.c_str(), entry.mName.c_str());
+                if (ImGui::BeginItemTooltip())
+                {
+                    ImGui::TextUnformatted(AeroDocument::GetFullPath(entry.mPath).c_str());
+                    ImGui::TextUnformatted(entry.mName.c_str());
+                    ImGui::EndTooltip();
+                }
                 ImGui::TableNextColumn();
                 ImGui::TextDisabled("%s", entry.mUser ? "User" : "Supplied");
                 ImGui::PopID();
@@ -1812,7 +1857,25 @@ void EditorApp::DrawSaveAsPopup()
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
 
-    const float width = ImGui::GetFontSize() * 30;
+    // Where it would go, with the dialog wide enough for those paths to fit on a line, where they can
+    std::string aeroplanePath, settingsPath;
+    if (mSaveAsSupplied)
+    {
+        aeroplanePath = AeroDocument::GetFullPath(std::string("SystemData/Aeroplanes/") + mNewName + "/Aeroplane.xml");
+        settingsPath = AeroDocument::GetFullPath(std::string("SystemSettings/Aeroplane/") + mNewName + ".xml");
+    }
+    else
+    {
+        aeroplanePath = AeroDocument::GetFullPath(Platform::GetUserDataPath() + "Aeroplanes/" + mNewName +
+            "/Aeroplane.xml");
+        settingsPath = AeroDocument::GetFullPath(Platform::GetUserSettingsPath() + "Aeroplane/" + mNewName + ".xml");
+    }
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float pathsWidth = ImGui::CalcTextSize("Aeroplane").x + style.CellPadding.x * 4.0f +
+        std::max(ImGui::CalcTextSize(aeroplanePath.c_str()).x, ImGui::CalcTextSize(settingsPath.c_str()).x);
+    const float width = std::min(std::max(ImGui::GetFontSize() * 30, pathsWidth),
+        ImGui::GetMainViewport()->WorkSize.x * 0.8f);
+    ImGui::Dummy(ImVec2(width, 0.0f));
     ImGui::PushTextWrapPos(width);
     if (mDocument.IsSystemAeroplane() && !mAllowSavingSuppliedAeroplanes &&
         mDocument.GetAeroplanePath() != mSuppliedSavePath)
@@ -1837,14 +1900,14 @@ void EditorApp::DrawSaveAsPopup()
     ImGui::PushTextWrapPos(width);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     if (mSaveAsSupplied)
-        ImGui::TextWrapped("In SystemData/Aeroplanes/%s, with its settings in SystemSettings/Aeroplane/%s.xml, "
-            "beside the aeroplanes that come with PicaSim. For adding an aeroplane to PicaSim itself.", mNewName,
-            mNewName);
+        ImGui::TextUnformatted("Beside the aeroplanes that come with PicaSim. For adding an aeroplane to PicaSim "
+            "itself.");
     else
-        ImGui::TextWrapped("In your UserData/Aeroplanes/%s, with its settings in UserSettings/Aeroplane/%s.xml. It "
-            "shows in the User tab. This is the usual choice.", mNewName, mNewName);
+        ImGui::TextUnformatted("In your own folder, and it shows in the User tab. This is the usual choice.");
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
+    // Not wrapped, as the dialog is sized to fit them, and wrapping would upset its first size
+    DrawPaths("where", {{"Aeroplane", aeroplanePath}, {"Settings", settingsPath}}, false);
 
     ImGui::Spacing();
     if (ImGui::Button("Save") || enter)

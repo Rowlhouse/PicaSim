@@ -69,6 +69,10 @@ public:
     /// UserSettings
     static std::string ResolvePath(const std::string& path);
 
+    /// The full path of a file or folder, as ResolvePath finds it, with the platform's separators, for showing to
+    /// the user. Paths starting UserData/ or UserSettings/ are in the user directory, even if they don't exist yet.
+    static std::string GetFullPath(const std::string& path);
+
 private:
     struct Snapshot
     {
