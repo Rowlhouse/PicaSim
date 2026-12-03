@@ -1,4 +1,5 @@
 #include "JetEngine.h"
+#include "SimHost.h"
 
 #include "Aerofoil.h"
 #include "AerofoilParameters.h"
@@ -193,16 +194,16 @@ void JetEngine::EntityUpdate(float deltaTime, int entityLevel)
         float freqScale = soundSetting.mMinFreqScale + mControl * (soundSetting.mMaxFreqScale - soundSetting.mMinFreqScale);
         float volumeScale = soundSetting.mMinVolume + mControl * (soundSetting.mMaxVolume - soundSetting.mMinVolume);
 
-        if (PicaSim::GetInstance().GetStatus() == PicaSim::STATUS_PAUSED)
+        if (SimHost::Get().GetStatus() == SimHost::STATUS_PAUSED)
             volumeScale = 0.0f;
 
-        freqScale *= PicaSim::GetInstance().GetTimeScale();
+        freqScale *= SimHost::Get().GetTimeScale();
 
         AudioManager::GetInstance().SetChannelPositionAndVelocity(soundSetting.mSoundChannel, mTM.GetTrans(), mVel);
         AudioManager::GetInstance().SetChannelFrequencyScale(soundSetting.mSoundChannel, freqScale);
-        if (PicaSim::GetInstance().GetMode() == PicaSim::MODE_GROUND)
-            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, PicaSim::GetInstance().GetSettings().mOptions.mOutsideAeroplaneVolume * volumeScale);
+        if (SimHost::Get().GetMode() == SimHost::MODE_GROUND)
+            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, SimHost::Get().GetSettings().mOptions.mOutsideAeroplaneVolume * volumeScale);
         else
-            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, PicaSim::GetInstance().GetSettings().mOptions.mInsideAeroplaneVolume * volumeScale);
+            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, SimHost::Get().GetSettings().mOptions.mInsideAeroplaneVolume * volumeScale);
     }
 }

@@ -8,6 +8,7 @@
 #include "PropellerEngine.h"
 #include "PicaSim.h"
 #include "DimensionalScaling.h"
+#include "SimHost.h"
 
 #include "tinyxml.h"
 #include <vector>
@@ -701,7 +702,7 @@ void CompressTethers(Rope* ropes[], size_t numRopes, float compression)
 void AeroplanePhysics::EntityUpdate(float deltaTime, int entityLevel)
 {
     const AeroplaneSettings& as = mAeroplane->GetAeroplaneSettings();
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
     if (entityLevel == ENTITY_LEVEL_LOOP_PRE_PHYSICS)
     {
         UpdateTetheringPrePhysics(deltaTime);
@@ -807,7 +808,7 @@ void AeroplanePhysics::EntityUpdate(float deltaTime, int entityLevel)
     }
     else if (entityLevel == ENTITY_LEVEL_POST_PHYSICS)
     {
-        const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+        const Options& options = SimHost::Get().GetSettings().mOptions;
         if (options.mAerofoilInfo >= 0)
         {
             for (int i=0;i<mRaycastVehicle->getNumWheels();i++)
@@ -875,7 +876,7 @@ void AeroplanePhysics::EntityUpdate(float deltaTime, int entityLevel)
             mRopeUpper.SetColour(mAeroplane->GetAeroplaneSettings().mTetherColour);
             mRopeLower.SetColour(mAeroplane->GetAeroplaneSettings().mTetherColour);
 
-            const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+            const Options& options = SimHost::Get().GetSettings().mOptions;
             if (options.mDrawAeroplaneCoM != Options::COM_NONE)
             {
                 Vector3 point = mCoMTM.TransformVec(mInvCoMOffset.TransformVec(as.mTetherPhysicsOffset * as.mSizeScale));
@@ -1165,7 +1166,7 @@ void AeroplanePhysics::UpdateTetheringPrePhysics(float deltaTime)
             float sideArea = 2.0f * radius * mTetherDistance;
 
             int maxIters = 16;
-            float subSteps = ClampToRange<float>((float) PicaSim::GetInstance().GetSettings().mOptions.mFrameworkSettings.mPhysicsSubsteps, 4.0f, 12.0f);
+            float subSteps = ClampToRange<float>((float) SimHost::Get().GetSettings().mOptions.mFrameworkSettings.mPhysicsSubsteps, 4.0f, 12.0f);
             float p = (subSteps - 4.0f) / 4.0f;
             float fiters = float(maxIters) / powf(2, p);
             int iters = ClampToRange((int)std::lround(fiters), 4, maxIters);
@@ -1281,6 +1282,24 @@ Vector3 AeroplanePhysics::GetVelAtPoint(const Vector3 point) const
     Vector3 offset = point - mCoMTM.GetTrans();
     Vector3 vel = BulletVector3ToVector3(mRigidBody->getVelocityInLocalPoint(Vector3ToBulletVector3(offset)));
     return vel;
+}
+
+//======================================================================================================================
+Vector3 AeroplanePhysics::GetAppliedForce() const
+{
+    return BulletVector3ToVector3(mRigidBody->getTotalForce());
+}
+
+//======================================================================================================================
+Vector3 AeroplanePhysics::GetAppliedTorque() const
+{
+    return BulletVector3ToVector3(mRigidBody->getTotalTorque());
+}
+
+//======================================================================================================================
+void AeroplanePhysics::ClearAppliedForces()
+{
+    mRigidBody->clearForces();
 }
 
 //======================================================================================================================
@@ -1505,7 +1524,7 @@ void AeroplanePhysics::AttachToTug(Aeroplane& tugAeroplane)
     drag *= as.mAeroTowRopeDragScale;
 
     int maxIters = 16;
-    float subSteps = ClampToRange<float>((float) PicaSim::GetInstance().GetSettings().mOptions.mFrameworkSettings.mPhysicsSubsteps, 4.0f, 12.0f);
+    float subSteps = ClampToRange<float>((float) SimHost::Get().GetSettings().mOptions.mFrameworkSettings.mPhysicsSubsteps, 4.0f, 12.0f);
     float p = (subSteps - 4.0f) / 4.0f;
     float fiters = float(maxIters) / powf(2, p);
     int iters = ClampToRange((int)std::lround(fiters), 4, maxIters);

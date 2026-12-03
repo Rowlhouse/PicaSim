@@ -23,6 +23,7 @@ void Wheel::Init(
 {
     mAeroplane = aeroplane;
     mWheel = iWheel;
+    mOffset = offset;
     mRaycastVehicle = raycastVehicle;
 
     float suspensionRestLength = 0.4f;
@@ -135,6 +136,24 @@ void Wheel::Init(
     ds.ScaleForce(mSuspensionCrashForce);
 
     mOriginalSuspensionLength = suspensionRestLength;
+}
+
+//======================================================================================================================
+void Wheel::GetDrawInfo(Vector3& top, Vector3& centre, Vector3& axle, Vector3& up, float& radius) const
+{
+    // As btRaycastVehicle::updateWheelTransform places the wheel, but in the rigid body's axes, and then moved back
+    // into the aeroplane's
+    const btWheelInfo& wheelInfo = mRaycastVehicle->getWheelInfo(mWheel);
+    btVector3 upCS = -wheelInfo.m_wheelDirectionCS;
+    btVector3 axleCS = quatRotate(btQuaternion(upCS, wheelInfo.m_steering), wheelInfo.m_wheelAxleCS);
+    btVector3 centreCS = wheelInfo.m_chassisConnectionPointCS +
+        wheelInfo.m_wheelDirectionCS * wheelInfo.m_raycastInfo.m_suspensionLength;
+
+    top = mOffset.TransposeRotateVec(BulletVector3ToVector3(wheelInfo.m_chassisConnectionPointCS) - mOffset.GetTrans());
+    centre = mOffset.TransposeRotateVec(BulletVector3ToVector3(centreCS) - mOffset.GetTrans());
+    axle = mOffset.TransposeRotateVec(BulletVector3ToVector3(axleCS));
+    up = mOffset.TransposeRotateVec(BulletVector3ToVector3(upCS));
+    radius = wheelInfo.m_wheelsRadius;
 }
 
 //======================================================================================================================

@@ -31,6 +31,12 @@ hdiutil info | awk '/PicaSim/{print $1}' | xargs -I{} hdiutil detach {} 2>/dev/n
 
 echo "Creating DMG for PicaSim v$VERSION..."
 cp -r "$APP_BUNDLE" "$TEMP_DIR/"
+# PicaSim AeroEditor.app goes in too, if it was made beside PicaSim.app
+EDITOR_BUNDLE="$(dirname "$APP_BUNDLE")/PicaSim AeroEditor.app"
+if [ -d "$EDITOR_BUNDLE" ]; then
+    echo "Including PicaSim AeroEditor.app..."
+    cp -r "$EDITOR_BUNDLE" "$TEMP_DIR/"
+fi
 [ -f "LICENSE.txt" ] && cp LICENSE.txt "$TEMP_DIR/" || true
 [ -f "README.md" ] && cp README.md "$TEMP_DIR/" || true
 ln -s /Applications "$TEMP_DIR/Applications"

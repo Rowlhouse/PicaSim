@@ -46,7 +46,11 @@ jobs:
       
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
-      
+        with:
+          # Only our own manifest. Submodules can have their own (ImGuizmo has an example one), and finding more
+          # than one makes run-vcpkg give up.
+          vcpkgJsonGlob: 'vcpkg.json'
+
       - name: Configure CMake
         run: |
           cmake --preset ${{ matrix.configure_preset }}
@@ -120,6 +124,19 @@ jobs:
           echo "Verifying universal binary..."
           file "dist-universal/PicaSim.app/Contents/MacOS/PicaSim"
           lipo -info "dist-universal/PicaSim.app/Contents/MacOS/PicaSim"
+
+          # PicaSim AeroEditor.app, the same way, if it was made
+          EDITOR="PicaSim AeroEditor.app"
+          if [ -d "dist-arm64/$EDITOR" ]; then
+            echo "Creating universal binary for AeroEditor..."
+            cp -r "dist-arm64/$EDITOR" "dist-universal/$EDITOR"
+            lipo -create "dist-arm64/$EDITOR/Contents/MacOS/AeroEditor" \
+                 "dist-x86_64/$EDITOR/Contents/MacOS/AeroEditor" \
+                 -output "dist-universal/$EDITOR/Contents/MacOS/AeroEditor"
+            chmod +x "dist-universal/$EDITOR/Contents/MacOS/AeroEditor"
+            chmod +x "dist-universal/$EDITOR/Contents/MacOS/AeroEditor-launcher"
+            lipo -info "dist-universal/$EDITOR/Contents/MacOS/AeroEditor"
+          fi
       
       - name: Create universal DMG
         run: |

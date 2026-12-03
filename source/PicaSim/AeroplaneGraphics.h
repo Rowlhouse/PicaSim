@@ -22,7 +22,13 @@ public:
 
     float GetRenderBoundingRadius() const OVERRIDE;
 
+    /// When hidden, the aeroplane and its shadow aren't drawn, but debug drawing (such as the centre of mass) still is
+    void SetVisible(bool visible) {mVisible = visible;}
+    bool GetShadowVisible() const OVERRIDE {return mVisible;}
+
 private:
+    bool mVisible = true;
+
     struct Box
     {
         void SetWingColours();
@@ -36,6 +42,8 @@ private:
         Vector3 mColourFront;
         Vector3 mColourBottom;
         std::string mName;
+        bool  mIsWing = false;
+        float mFlapFraction = 0.0f; ///< For wings, how much of the chord moves as the control surface
     };
 
     struct PropDisk
@@ -58,6 +66,8 @@ private:
     };
 
     void RenderUpdateComponents(Viewport* viewport, int renderLevel);
+    void RenderBox(const Transform& tm, const Vector3& extents, const Vector3& colourTop, const Vector3& colourSides,
+        const Vector3& colourFront, const Vector3& colourBottom, int renderLevel);
     void RenderUpdatePropDisks(Viewport* viewport, int renderLevel);
     void RenderUpdate3DS(Viewport* viewport, int renderLevel);
     void RenderDebug(Viewport* viewport, int renderLevel);

@@ -195,6 +195,10 @@ void TracePrintf(const char *format, ...);
 /// Reset trace file state (close stale log file handle, allow re-init)
 void ResetTrace();
 
+/// Sets the name of the log file in the logs directory, which is trace.txt unless changed. Call it before
+/// anything is traced.
+void SetTraceFileName(const char* fileName);
+
 /// enable/disable overall trace
 inline void EnableTrace(bool enable) {traceEnabled = enable;}
 

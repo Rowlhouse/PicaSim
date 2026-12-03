@@ -1,4 +1,5 @@
 #include "Runway.h"
+#include "SimHost.h"
 
 #include "PicaSim.h"
 #include "ShaderManager.h"
@@ -14,7 +15,7 @@ Runway::Runway(const Transform& tm, float length, float width, const char* textu
     TRACE_METHOD_ONLY(ONCE_1);
     RenderManager::GetInstance().RegisterRenderObject(this, RENDER_LEVEL_OBJECTS);
 
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
 
     mLength = length;
     mWidth = width;
@@ -290,14 +291,14 @@ void Runway::RenderUpdate(class Viewport* viewport, int renderLevel)
     }
     else
     {
-        const Aeroplane* playerAeroplane = PicaSim::GetInstance().GetPlayerAeroplane();
+        const Aeroplane* playerAeroplane = SimHost::Get().GetPlayerAeroplane();
         if (!playerAeroplane || !playerAeroplane->GetPhysics())
             return;
 
         Vector3 pos = mTM.GetTrans();
         if (playerAeroplane->GetPhysics()->GetTetherHandlePos(pos))
         {
-            pos.z = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mRunwayPosition.z;
+            pos.z = SimHost::Get().GetSettings().mEnvironmentSettings.mRunwayPosition.z;
         }
         if (pos != mTM.GetTrans())
         {
@@ -318,7 +319,7 @@ void Runway::RenderUpdate(class Viewport* viewport, int renderLevel)
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     DisableDepthMask disableDepthMask;
 
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     const TexturedModelShader* texturedModelShader = (TexturedModelShader*) ShaderManager::GetInstance().GetShader(SHADER_TEXTUREDMODEL);
 
     float specularAmount = 0.0f;

@@ -8,6 +8,8 @@
 #define MyAppPublisher "Rowlhouse"
 #define MyAppURL "http://www.rowlhouse.co.uk/PicaSim/"
 #define MyAppExeName "PicaSim.exe"
+#define MyEditorName "PicaSim AeroEditor"
+#define MyEditorExeName "AeroEditor.exe"
 
 ; Version directory name (matches CMake install dir)
 #define MyAppVersionDir MyAppVersion
@@ -53,6 +55,8 @@ Source: "..\dist\PicaSim-{#MyAppVersionDir}\*"; DestDir: "{app}"; Flags: ignorev
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+; The aeroplane editor, which reads the same data, so it starts in the same folder
+Name: "{group}\{#MyEditorName}"; Filename: "{app}\{#MyEditorExeName}"; WorkingDir: "{app}"; Comment: "Edit and analyse PicaSim aeroplanes"
 Name: "{group}\{cm:ProgramOnTheWeb,{#MyAppName}}"; Filename: "{#MyAppURL}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon

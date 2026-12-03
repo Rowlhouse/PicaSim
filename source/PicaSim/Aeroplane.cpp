@@ -1,4 +1,5 @@
 #include "Aeroplane.h"
+#include "SimHost.h"
 
 #include "AeroplaneGraphics.h"
 #include "AeroplanePhysics.h"
@@ -27,19 +28,20 @@ Aeroplane::Aeroplane(Controller& controller)
     mLookYaw = mLookPitch = mLookYawRate = mLookPitchRate = 0.0f;
     mCrashFlags = 0;
 
-    PicaSim::GetInstance().AddAeroplane(this);
+    SimHost::Get().AddAeroplane(this);
 }
 
 //======================================================================================================================
 Aeroplane::~Aeroplane()
 {
-    PicaSim::GetInstance().RemoveAeroplane(this);
+    SimHost::Get().RemoveAeroplane(this);
 }
 
 //======================================================================================================================
 void Aeroplane::Init(const AeroplaneSettings& as,
                      const Vector3* basicLaunchPos,
-                     LoadingScreenHelper* loadingScreen)
+                     LoadingScreenHelper* loadingScreen,
+                     const std::string* aeroplaneXml)
 {
     TRACE_METHOD_ONLY(ONCE_2);
     mAeroplaneSettings = as;
@@ -51,10 +53,36 @@ void Aeroplane::Init(const AeroplaneSettings& as,
     GetFileChecksum(mChecksum, aeroplaneFile.c_str());
 
     TiXmlDocument doc;
-    bool ok = LoadXMLDocument(doc, aeroplaneFile);
+    bool ok;
+    if (aeroplaneXml)
+    {
+        // Convert line endings as TiXmlDocument::LoadFile does, so it's read just as the file would be
+        std::string text;
+        text.reserve(aeroplaneXml->size());
+        for (size_t i = 0 ; i != aeroplaneXml->size() ; ++i)
+        {
+            char c = (*aeroplaneXml)[i];
+            if (c == '\r')
+            {
+                text += '\n';
+                if (i + 1 < aeroplaneXml->size() && (*aeroplaneXml)[i + 1] == '\n')
+                    ++i;
+            }
+            else
+            {
+                text += c;
+            }
+        }
+        doc.Parse(text.c_str());
+        ok = !doc.Error();
+    }
+    else
+    {
+        ok = LoadXMLDocument(doc, aeroplaneFile);
+    }
     if (!ok)
     {
-        const Language language = PicaSim::GetInstance().GetSettings().mOptions.mLanguage;
+        const Language language = SimHost::Get().GetSettings().mOptions.mLanguage;
         ShowDialog("PicaSim", "Failed to load aeroplane - using default!", TXT(PS_OK));
 
         mAeroplaneSettings = AeroplaneSettings();
@@ -137,7 +165,7 @@ void Aeroplane::Init(const AeroplaneSettings& as,
 
     if (loadingScreen) loadingScreen->Update("Aeroplane sound");
 
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
     if (es.mAllowBungeeLaunch && 
             mAeroplaneSettings.mFlatLaunchMethod == AeroplaneSettings::FLAT_LAUNCH_AEROTOW
             )
@@ -214,10 +242,10 @@ void Aeroplane::Init(const AeroplaneSettings& as,
 void Aeroplane::ResetControls()
 {
     // This is really ugly - but we want to make sure we're not in a weird state after relaunching if possible.
-    if (this == PicaSim::GetInstance().GetPlayerAeroplane())
+    if (this == SimHost::Get().GetPlayerAeroplane())
     {
-        if (PicaSim::GetInstance().GetSettings().mControllerSettings.mResetAltSettingOnLaunch)
-            PicaSim::GetInstance().GetSettings().mControllerSettings.mCurrentAltSetting = 0;
+        if (SimHost::Get().GetSettings().mControllerSettings.mResetAltSettingOnLaunch)
+            SimHost::Get().GetSettings().mControllerSettings.mCurrentAltSetting = 0;
     }
     GetController().SetInputControl(ControllerSettings::CONTROLLER_BUTTON0, -1.0f);
     GetController().SetInputControl(ControllerSettings::CONTROLLER_BUTTON1, -1.0f);
@@ -227,7 +255,7 @@ void Aeroplane::ResetControls()
 //======================================================================================================================
 void Aeroplane::Launch(const Vector3& basicLaunchPos)
 {
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
 
     bool launched = false;
     if (mTugController)
@@ -298,7 +326,7 @@ void Aeroplane::LaunchNormal(const Vector3& basicLaunchPos)
 {
     TRACE_METHOD_ONLY(ONCE_2);
 
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
     const AeroplaneSettings& as = mAeroplaneSettings;
     DimensionalScaling ds(as.mSizeScale, as.mMassScale, true);
 
@@ -374,7 +402,7 @@ bool Aeroplane::LaunchBungee(const Vector3& basicLaunchPos)
 {
     TRACE_METHOD_ONLY(ONCE_2);
 
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
     const AeroplaneSettings& as = mAeroplaneSettings;
     DimensionalScaling ds(as.mSizeScale, as.mMassScale, true);
 
@@ -417,10 +445,10 @@ bool Aeroplane::LaunchAerotow(const Vector3& basicLaunchPos)
 {
     TRACE_METHOD_ONLY(ONCE_2);
 
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
     const AeroplaneSettings& as = mAeroplaneSettings;
     DimensionalScaling ds(as.mSizeScale, as.mMassScale, true);
-    Challenge* challenge = PicaSim::GetInstance().GetChallenge();
+    Challenge* challenge = SimHost::Get().GetChallenge();
 
     // First we reset ourselves. Then we will relaunch the tug, and hook ourselves on.
 
@@ -507,14 +535,14 @@ void Aeroplane::EntityUpdate(float deltaTime, int entityLevel)
 //======================================================================================================================
 void Aeroplane::EntityUpdateLoopPostPhysics(float deltaTime)
 {
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
 
     mVelocity = mPhysics->GetVelocity();
     mAngularVelocity = mPhysics->GetAngularVelocity();
     mTM = mPhysics->GetTransform();
 
     // Smooth lookaround
-    float gameTimeDelta = PicaSim::GetInstance().GetCurrentUpdateDeltaTime();
+    float gameTimeDelta = SimHost::Get().GetCurrentUpdateDeltaTime();
     float yaw = mController->GetControl(Controller::CHANNEL_LOOKYAW);
     float pitch = -mController->GetControl(Controller::CHANNEL_LOOKPITCH);
     SmoothCD(mLookYaw, mLookYawRate, gameTimeDelta, yaw, 0.5f);
@@ -540,8 +568,8 @@ void Aeroplane::EntityUpdateLoopPostPhysics(float deltaTime)
 //======================================================================================================================
 void Aeroplane::EntityUpdatePostPhysics(float deltaTime)
 {
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
 
     mDebugAerofoilIndex = 0;
 
@@ -565,17 +593,17 @@ void Aeroplane::EntityUpdatePostPhysics(float deltaTime)
         float volumeScale = powf(reducedSpeedRelWind * soundSetting.mVolScalePerSpeed, soundSetting.mVolPow);
         volumeScale = ClampToRange(volumeScale, 0.0f, soundSetting.mMaxVolume);
 
-        if (PicaSim::GetInstance().GetStatus() == PicaSim::STATUS_PAUSED)
+        if (SimHost::Get().GetStatus() == SimHost::STATUS_PAUSED)
             volumeScale = 0.0f;
 
-        freqScale *= PicaSim::GetInstance().GetTimeScale();
+        freqScale *= SimHost::Get().GetTimeScale();
 
         AudioManager::GetInstance().SetChannelPositionAndVelocity(soundSetting.mSoundChannel, mTM.GetTrans(), mPhysics->GetVelocity());
         AudioManager::GetInstance().SetChannelFrequencyScale(soundSetting.mSoundChannel, freqScale);
-        if (PicaSim::GetInstance().GetMode() == PicaSim::MODE_GROUND)
-            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, PicaSim::GetInstance().GetSettings().mOptions.mOutsideAeroplaneVolume * volumeScale);
+        if (SimHost::Get().GetMode() == SimHost::MODE_GROUND)
+            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, SimHost::Get().GetSettings().mOptions.mOutsideAeroplaneVolume * volumeScale);
         else
-            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, PicaSim::GetInstance().GetSettings().mOptions.mInsideAeroplaneVolume * volumeScale);
+            AudioManager::GetInstance().SetChannelTargetVolumeScale(soundSetting.mSoundChannel, SimHost::Get().GetSettings().mOptions.mInsideAeroplaneVolume * volumeScale);
     }
 
     if (mVarioSoundSetting.mSound && mVarioSoundSetting.mSoundChannel != -1)
@@ -587,7 +615,7 @@ void Aeroplane::EntityUpdatePostPhysics(float deltaTime)
         bool bungeeOrAerotow = mAeroplaneSettings.mFlatLaunchMethod != AeroplaneSettings::FLAT_LAUNCH_HAND && es.mAllowBungeeLaunch;
         if (
             freqScale < mVarioSoundSetting.mMinFreqScale || 
-            PicaSim::GetInstance().GetStatus() == PicaSim::STATUS_PAUSED || 
+            SimHost::Get().GetStatus() == SimHost::STATUS_PAUSED || 
             (mAeroplaneSettings.mHasVariometer == 0) ||
             (mAeroplaneSettings.mHasVariometer == 1 && !bungeeOrAerotow)
             )
@@ -596,21 +624,21 @@ void Aeroplane::EntityUpdatePostPhysics(float deltaTime)
         }
         else
         {
-            volumeScale = PicaSim::GetInstance().GetSettings().mOptions.mVariometerVolume;
+            volumeScale = SimHost::Get().GetSettings().mOptions.mVariometerVolume;
         }
         freqScale = Minimum(freqScale, mVarioSoundSetting.mMaxFreqScale);
 
-        if (PicaSim::GetInstance().GetStatus() == PicaSim::STATUS_PAUSED)
+        if (SimHost::Get().GetStatus() == SimHost::STATUS_PAUSED)
             volumeScale = 0.0f;
 
         AudioManager::GetInstance().SetChannelPositionAndVelocity(mVarioSoundSetting.mSoundChannel, mTM.GetTrans(), mPhysics->GetVelocity());
         AudioManager::GetInstance().SetChannelFrequencyScale(mVarioSoundSetting.mSoundChannel, freqScale);
-        if (PicaSim::GetInstance().GetMode() == PicaSim::MODE_GROUND)
+        if (SimHost::Get().GetMode() == SimHost::MODE_GROUND)
             AudioManager::GetInstance().SetChannelTargetVolumeScale(mVarioSoundSetting.mSoundChannel,
-            PicaSim::GetInstance().GetSettings().mOptions.mOutsideAeroplaneVolume * volumeScale);
+            SimHost::Get().GetSettings().mOptions.mOutsideAeroplaneVolume * volumeScale);
         else
             AudioManager::GetInstance().SetChannelTargetVolumeScale(mVarioSoundSetting.mSoundChannel, 
-            PicaSim::GetInstance().GetSettings().mOptions.mInsideAeroplaneVolume * volumeScale);
+            SimHost::Get().GetSettings().mOptions.mInsideAeroplaneVolume * volumeScale);
     }
 
     if (mController->GetControl(Controller::CHANNEL_HOOK) > 0.0f)
@@ -675,8 +703,8 @@ void Aeroplane::EntityUpdatePostPhysics(float deltaTime)
 //======================================================================================================================
 void Aeroplane::EntityUpdateLoopPrePhysics(float deltaTime)
 {
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
 
     mFlightTime += deltaTime;
 
@@ -791,7 +819,7 @@ Vector3 Aeroplane::GetCameraTargetPosition(
     float&         closestDistanceToCamera) const
 {
     CameraID mode = (CameraID) (size_t) cameraUserData;
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
 
     // If on the ground, blend with a horizon position
     if (mode == CAMERA_GROUND)

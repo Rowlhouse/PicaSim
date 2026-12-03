@@ -334,16 +334,64 @@ file(GLOB PICASIM_HEADERS CONFIGURE_DEPENDS source/PicaSim/*.h)
 file(GLOB PICASIM_LANGUAGE_SOURCES CONFIGURE_DEPENDS source/PicaSim/Languages/*.cpp)
 file(GLOB PICASIM_MENU_SOURCES CONFIGURE_DEPENDS source/PicaSim/Menus/*.cpp)
 
+# Everything except the entry point goes in PicaSimCore, so that other programs (such as AeroEditor)
+# can use the same aeroplane and environment code. It's an object library, so the game is linked from
+# exactly the same object files as before.
+set(PICASIM_MAIN_SOURCE ${CMAKE_SOURCE_DIR}/source/PicaSim/Main.cpp)
+list(FILTER PICASIM_SOURCES EXCLUDE REGEX "/source/PicaSim/Main\\.cpp$")
+
+# Settings shared by PicaSimCore and the programs built from it
+function(picasim_game_target_settings target)
+    if(NOT MSVC)
+        # Suppress dangling-else warnings from TRACE macros
+        target_compile_options(${target} PRIVATE -Wno-dangling-else)
+    endif()
+    target_include_directories(${target} PRIVATE
+        ${CMAKE_SOURCE_DIR}/source/PicaSim
+        ${CMAKE_SOURCE_DIR}/source/PicaSim/Menus
+        ${CMAKE_SOURCE_DIR}/source/PicaSim/Languages
+        ${CMAKE_SOURCE_DIR}/source/Framework
+        ${CMAKE_SOURCE_DIR}/source/Heightfield
+        ${CMAKE_SOURCE_DIR}/source/tinyxml
+        ${CMAKE_SOURCE_DIR}/source/Platform
+        ${BULLET_SOURCE_DIR}
+    )
+    if(NOT ANDROID AND NOT IOS)
+        # Define SDL_MAIN_HANDLED so SDL doesn't redefine main to SDL_main
+        # On Android/iOS, SDL must own main() for proper JNI/UIKit lifecycle
+        target_compile_definitions(${target} PRIVATE SDL_MAIN_HANDLED)
+    endif()
+    target_link_libraries(${target} PRIVATE
+        Framework
+        Heightfield
+        Platform
+        tinyxml
+        ${SDL2_LIB}
+        glm::glm-header-only
+        BulletPhysics
+        OpenAL::OpenAL
+        SDL2_net
+    )
+    if(APPLE AND NOT IOS)
+        target_compile_options(${target} PRIVATE ${PICASIM_MACOS_COMPILE_OPTIONS})
+    endif()
+endfunction()
+
+add_library(PicaSimCore OBJECT
+    ${PICASIM_SOURCES}
+    ${PICASIM_HEADERS}
+    ${PICASIM_LANGUAGE_SOURCES}
+    ${PICASIM_MENU_SOURCES}
+)
+picasim_game_target_settings(PicaSimCore)
+
 # --------------------------------------------------------------------------
 # Main target
 # --------------------------------------------------------------------------
 if(ANDROID)
     # Android: build as shared library loaded by SDLActivity via JNI
     add_library(PicaSim SHARED
-        ${PICASIM_SOURCES}
-        ${PICASIM_HEADERS}
-        ${PICASIM_LANGUAGE_SOURCES}
-        ${PICASIM_MENU_SOURCES}
+        ${PICASIM_MAIN_SOURCE}
     )
 elseif(IOS)
     # iOS: app bundle with embedded resources
@@ -354,10 +402,7 @@ elseif(IOS)
         ${CMAKE_SOURCE_DIR}/data
     )
     add_executable(PicaSim MACOSX_BUNDLE
-        ${PICASIM_SOURCES}
-        ${PICASIM_HEADERS}
-        ${PICASIM_LANGUAGE_SOURCES}
-        ${PICASIM_MENU_SOURCES}
+        ${PICASIM_MAIN_SOURCE}
         ${IOS_RESOURCES}
     )
     set_source_files_properties(
@@ -376,47 +421,13 @@ else()
         set(WIN32_RESOURCES ${CMAKE_SOURCE_DIR}/resources/PicaSim.rc)
     endif()
     add_executable(PicaSim
-        ${PICASIM_SOURCES}
-        ${PICASIM_HEADERS}
-        ${PICASIM_LANGUAGE_SOURCES}
-        ${PICASIM_MENU_SOURCES}
+        ${PICASIM_MAIN_SOURCE}
         ${WIN32_RESOURCES}
     )
 endif()
 
-if(NOT MSVC)
-    # Suppress dangling-else warnings from TRACE macros
-    target_compile_options(PicaSim PRIVATE -Wno-dangling-else)
-endif()
-
-target_include_directories(PicaSim PRIVATE
-    source/PicaSim
-    source/PicaSim/Menus
-    source/PicaSim/Languages
-    source/Framework
-    source/Heightfield
-    source/tinyxml
-    source/Platform
-)
-
-if(NOT ANDROID AND NOT IOS)
-    # Define SDL_MAIN_HANDLED so SDL doesn't redefine main to SDL_main
-    # On Android/iOS, SDL must own main() for proper JNI/UIKit lifecycle
-    target_compile_definitions(PicaSim PRIVATE SDL_MAIN_HANDLED)
-endif()
-
-# Link libraries
-target_link_libraries(PicaSim PRIVATE
-    Framework
-    Heightfield
-    Platform
-    tinyxml
-    ${SDL2_LIB}
-    glm::glm-header-only
-    BulletPhysics
-    OpenAL::OpenAL
-    SDL2_net
-)
+picasim_game_target_settings(PicaSim)
+target_link_libraries(PicaSim PRIVATE PicaSimCore)
 if(ANDROID)
     target_link_libraries(PicaSim PRIVATE SDL2main GLESv2 EGL log android)
 elseif(IOS)
@@ -436,12 +447,6 @@ elseif(IOS)
 else()
     target_link_libraries(PicaSim PRIVATE OpenGL::GL)
 endif()
-
-if(APPLE AND NOT IOS)
-    target_compile_options(PicaSim PRIVATE ${PICASIM_MACOS_COMPILE_OPTIONS})
-endif()
-
-target_include_directories(PicaSim PRIVATE ${BULLET_SOURCE_DIR})
 
 # iOS-specific Xcode properties
 if(IOS)
@@ -494,6 +499,35 @@ endif()
 
 
 # --------------------------------------------------------------------------
+# AeroEditor (desktop only): an editor for aeroplanes that uses the game's own aeroplane code
+# --------------------------------------------------------------------------
+if(NOT ANDROID AND NOT IOS)
+    option(PICASIM_BUILD_AEROEDITOR "Build the AeroEditor aeroplane editor" ON)
+endif()
+if(PICASIM_BUILD_AEROEDITOR AND NOT ANDROID AND NOT IOS)
+    file(GLOB AEROEDITOR_SOURCES CONFIGURE_DEPENDS source/AeroEditor/*.cpp source/AeroEditor/*.h)
+    # ImGuizmo (MIT) gives the move and rotate manipulators
+    set(IMGUIZMO_DIR ${CMAKE_SOURCE_DIR}/third_party/ImGuizmo/src)
+    # ImPlot (MIT) draws the graphs
+    set(IMPLOT_DIR ${CMAKE_SOURCE_DIR}/third_party/implot)
+    # WIN32_RESOURCES gives it PicaSim's icon on Windows
+    add_executable(AeroEditor ${AEROEDITOR_SOURCES} ${IMGUIZMO_DIR}/ImGuizmo.cpp
+        ${IMPLOT_DIR}/implot.cpp ${IMPLOT_DIR}/implot_items.cpp ${WIN32_RESOURCES})
+    picasim_game_target_settings(AeroEditor)
+    target_include_directories(AeroEditor PRIVATE ${CMAKE_SOURCE_DIR}/source/AeroEditor ${IMGUIZMO_DIR} ${IMPLOT_DIR})
+    target_link_libraries(AeroEditor PRIVATE PicaSimCore OpenGL::GL)
+    set_target_properties(AeroEditor PROPERTIES WIN32_EXECUTABLE FALSE)
+    # Fonts that only the editor uses, kept out of data/ (which goes into the mobile apps), and the settings reference
+    # that its help and tooltips come from, next to the program
+    add_custom_command(TARGET AeroEditor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/AeroEditor
+            $<TARGET_FILE_DIR:AeroEditor>/AeroEditorResources
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/docs/AeroplaneXML.md
+            $<TARGET_FILE_DIR:AeroEditor>/AeroEditorResources/AeroplaneXML.md
+        COMMENT "Copying AeroEditor's resources")
+endif()
+
+# --------------------------------------------------------------------------
 # Run target (convenience for running from data directory)
 # --------------------------------------------------------------------------
 if(NOT ANDROID)
@@ -522,6 +556,19 @@ if(NOT ANDROID AND NOT IOS)
     install(TARGETS PicaSim
         RUNTIME DESTINATION .
     )
+
+    # AeroEditor goes beside PicaSim and uses the same data, with its own fonts in AeroEditorResources
+    if(TARGET AeroEditor)
+        install(TARGETS AeroEditor
+            RUNTIME DESTINATION .
+        )
+        install(DIRECTORY ${CMAKE_SOURCE_DIR}/resources/AeroEditor/
+            DESTINATION AeroEditorResources
+        )
+        install(FILES ${CMAKE_SOURCE_DIR}/docs/AeroplaneXML.md
+            DESTINATION AeroEditorResources
+        )
+    endif()
 
     # Parse packaging_excludes.txt for install rules
     set(_excludes_file "${CMAKE_SOURCE_DIR}/packaging_excludes.txt")

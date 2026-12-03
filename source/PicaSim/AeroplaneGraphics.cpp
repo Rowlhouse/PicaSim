@@ -10,6 +10,7 @@
 #include "Shaders.h"
 #include "ParticleEmitter.h"
 #include "tinyxml.h"
+#include "SimHost.h"
 
 GLfloat AeroplaneGraphics::mPropDiskPoints[mNumPropDiskPoints * 2];
 
@@ -43,7 +44,8 @@ void AeroplaneGraphics::Box::SetBlack()
 struct WingData
 {
     WingData() : wingPosition(0,0,0), wingRotation(0,0,0), wingExtents(1,1,1), 
-        colourTop(1,0,0), colourSides(1,1,0), colourFront(0,0,1), colourBottom(0,1,1), roll(0), pitch(0), yaw(0), render(true) {}
+        colourTop(1,0,0), colourSides(1,1,0), colourFront(0,0,1), colourBottom(0,1,1), roll(0), pitch(0), yaw(0), render(true),
+        flapFraction(0) {}
 
     std::string name;
     Vector3 wingPosition;
@@ -55,6 +57,7 @@ struct WingData
     Vector3 colourBottom;
     float roll, pitch, yaw;
     bool render;
+    float flapFraction;
 };
 
 //======================================================================================================================
@@ -72,6 +75,7 @@ bool ReadFromXML(TiXmlElement* wingElement, WingData& wingData)
     readFromXML(wingElement, "pitch", wingData.pitch);
     readFromXML(wingElement, "yaw", wingData.yaw);
     readFromXML(wingElement, "render", wingData.render);
+    readFromXML(wingElement, "flapFraction", wingData.flapFraction);
 
     return true;
 }
@@ -155,6 +159,8 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
         box.mColourTop = wingData.colourTop;
         box.mName = wingData.name;
         box.mExtents = wingData.wingExtents;
+        box.mIsWing = true;
+        box.mFlapFraction = ClampToRange(wingData.flapFraction, 0.0f, 1.0f);
 
         // Set up configuration for each aerofoil
         box.mTM.SetAxisAngle(wingData.wingRotation, angle);
@@ -403,7 +409,7 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
         cullBackFaces.push_back(cullBackFace);
     }
 
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
 
     int numModels = models.size();
     if (numModels)
@@ -482,6 +488,15 @@ void AeroplaneGraphics::Terminate()
     RenderManager::GetInstance().UnregisterRenderObject(this, RENDER_LEVEL_OBJECTS);
     RenderManager::GetInstance().UnregisterShadowCasterObject(this);
     EntityManager::GetInstance().UnregisterEntity(this, ENTITY_LEVEL_LOOP_POST_PHYSICS);
+    // Stop the smoke, which then fades away, rather than leaving the emitters behind
+    for (int i = 0 ; i != AeroplaneSettings::MAX_NUM_SMOKES_PER_PLANE ; ++i)
+    {
+        if (mSmokeEmitterIDs[i] >= 0)
+        {
+            SimHost::Get().GetParticleEngine().DeregisterEmitter(mSmokeEmitterIDs[i]);
+            mSmokeEmitterIDs[i] = -1;
+        }
+    }
     mBoxes.clear();
     mPropDisks.clear();
     mRenderModel.Terminate();
@@ -495,7 +510,7 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
     const Transform& aeroplaneTM = mAeroplane->GetTransform();
 
     const AeroplaneSettings& as = mAeroplane->GetAeroplaneSettings();
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
 
     float sizeScale = as.mSizeScale;
     float speedScale = sqrtf(as.mSizeScale);
@@ -584,7 +599,7 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
 
                 if (mSmokeEmitterIDs[i] == -1)
                 {
-                    mSmokeEmitterIDs[i] = PicaSim::GetInstance().GetParticleEngine().RegisterEmitter(
+                    mSmokeEmitterIDs[i] = SimHost::Get().GetParticleEngine().RegisterEmitter(
                           ParticleEngine::TYPE_SMOKE, pos, vel, targetVel, ss.mColour, ss.mMaxParticles,
                           0.0f, ss.mInitialSize*sizeScale, finalSize*sizeScale, lifeTime, ss.mDampingTime*timeScale, 0.0f);
                 }
@@ -611,7 +626,7 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
 
                     rate *= gs.mOptions.mSmokeQuality;
 
-                    ParticleEmitter* emitter = PicaSim::GetInstance().GetParticleEngine().GetEmitter(mSmokeEmitterIDs[i]);
+                    ParticleEmitter* emitter = SimHost::Get().GetParticleEngine().GetEmitter(mSmokeEmitterIDs[i]);
                     emitter->SetInitialAlpha(b);
                     emitter->SetRate(rate);
                     emitter->SetLifeTime(lifeTime);
@@ -631,19 +646,19 @@ void AeroplaneGraphics::EntityUpdate(float deltaTime, int entityLevel)
                         emitter->SetColour(ss.mColour);
                     }
 
-                    PicaSim::GetInstance().GetParticleEngine().UpdateEmitter(
+                    SimHost::Get().GetParticleEngine().UpdateEmitter(
                         mSmokeEmitterIDs[i], deltaTime, pos, vel, targetVel, ss.mVelJitter*speedScale);
 
 
                     if (gs.mOptions.mSmokeOnlyInMainView)
-                        emitter->SetViewportToUse(&PicaSim::GetInstance().GetMainViewport());
+                        emitter->SetViewportToUse(&SimHost::Get().GetMainViewport());
                     else
                         emitter->SetViewportToUse(0);
                 }
             }
             else if (mSmokeEmitterIDs[i] >= 0)
             {
-                PicaSim::GetInstance().GetParticleEngine().DeregisterEmitter(mSmokeEmitterIDs[i]);
+                SimHost::Get().GetParticleEngine().DeregisterEmitter(mSmokeEmitterIDs[i]);
                 mSmokeEmitterIDs[i] = -1;
             }
         }
@@ -663,13 +678,16 @@ static GLfloat boxPoints[] = {
 void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     
     if (renderLevel != RENDER_LEVEL_TERRAIN_SHADOW)
         RenderDebug(viewport, renderLevel);
 
+    if (!mVisible)
+        return;
+
     if (
-        PicaSim::GetInstance().GetMode() == PicaSim::MODE_AEROPLANE &&
+        SimHost::Get().GetMode() == SimHost::MODE_AEROPLANE &&
         viewport->GetCamera()->GetCameraTransform() == mAeroplane
         )
     {
@@ -708,7 +726,7 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
                     float angle, angVel;
                     engine->GetRotation(angle, angVel);
 
-                    float graphicsDeltaTime = PicaSim::GetInstance().GetCurrentUpdateDeltaTime();
+                    float graphicsDeltaTime = SimHost::Get().GetCurrentUpdateDeltaTime();
                     float graphicsAngle = angVel * graphicsDeltaTime;
 
                     Transform T = Transform::g_Identity;
@@ -771,7 +789,7 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
 void AeroplaneGraphics::RenderUpdateComponents(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     EnableCullFace enableCullFace(GL_BACK);
     const ModelShader* modelShader = (ModelShader*) ShaderManager::GetInstance().GetShader(SHADER_MODEL);
 
@@ -787,82 +805,201 @@ void AeroplaneGraphics::RenderUpdateComponents(Viewport* viewport, int renderLev
     glDisableVertexAttribArray(modelShader->a_colour);
 
     esSetLighting(modelShader->lightShaderInfo);
+    if (renderLevel == RENDER_LEVEL_TERRAIN_SHADOW)
+    {
+        // The shadow is a flat silhouette, so light it with just ambient (as RenderModel does when it forces the
+        // colour). Otherwise the faces turned to the sun come out lighter, and the shadow looks weak and patchy.
+        for (int i = 0 ; i != 5 ; ++i)
+        {
+            float ambient = i == 0 ? 1.0f : 0.0f;
+            glUniform4f(modelShader->lightShaderInfo[i].u_lightAmbientColour, ambient, ambient, ambient, 1.0f);
+            glUniform4f(modelShader->lightShaderInfo[i].u_lightDiffuseColour, 0.0f, 0.0f, 0.0f, 1.0f);
+            glUniform4f(modelShader->lightShaderInfo[i].u_lightSpecularColour, 0.0f, 0.0f, 0.0f, 1.0f);
+        }
+    }
 
     Transform aeroplaneTM = mAeroplane->GetTransform();
+    const AeroplanePhysics* physics = mAeroplane->GetPhysics();
     for (Boxes::iterator it = mBoxes.begin() ; it != mBoxes.end() ; ++it)
     {
         const Box& box = *it;
         Transform tm = box.mTM * aeroplaneTM;
 
-        esPushMatrix();
+        // A wing with a control surface is drawn as the fixed part and the moving part, turned by the control
+        const Wing* wing = box.mIsWing && box.mFlapFraction > 0.0f && physics ? physics->GetWing(box.mName) : 0;
+        if (!wing)
+        {
+            RenderBox(tm, box.mExtents, box.mColourTop, box.mColourSides, box.mColourFront, box.mColourBottom,
+                renderLevel);
+            continue;
+        }
 
-        GLMat44 glTM;
-        ConvertTransformToGLMat44(tm, glTM);
-        esMultMatrixf(&glTM[0][0]);
+        // x is forwards along the chord, from -chord/2 at the trailing edge to chord/2 at the leading edge
+        const float chord = box.mExtents.x;
+        const float flapChord = chord * box.mFlapFraction;
+        const bool allMoving = box.mFlapFraction > 0.999f;
+        if (!allMoving)
+        {
+            Transform fixedTM;
+            fixedTM.SetIdentity();
+            fixedTM.SetTrans(Vector3(flapChord * 0.5f, 0.0f, 0.0f));
+            RenderBox(fixedTM * tm, Vector3(chord - flapChord, box.mExtents.y, box.mExtents.z),
+                box.mColourTop, box.mColourSides, box.mColourFront, box.mColourBottom, renderLevel);
+        }
 
-        esScalef(box.mExtents.x, box.mExtents.y, box.mExtents.z);
-
-        glVertexAttribPointer(modelShader->a_position, 3, GL_FLOAT, GL_FALSE, 0, (GLvoid*) boxPoints);
-        glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/box.mExtents.z);
-
-        float c = ClampToRange(1.0f - mShadowAmount, 0.0f, 1.0f);
-        Vector3 colourTop = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : box.mColourTop;
-        Vector3 colourSides = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : box.mColourSides;
-        Vector3 colourFront = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : box.mColourFront;
-        Vector3 colourBottom = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : box.mColourBottom;
-
-
-        // draw the top and then round the sides
-        glVertexAttrib4f(modelShader->a_colour, colourTop.x, colourTop.y, colourTop.z, 1.0f);
-
-        esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
-        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
-
-        //==================================================================================
-        // Front
-        glVertexAttrib4f(modelShader->a_colour, colourFront.x, colourFront.y, colourFront.z, 1.0f);
-
-        glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/box.mExtents.y);
-
-        ROTATE_90_Y;
-        esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
-        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
-
-
-        //==================================================================================
-        // Sides
-        glVertexAttrib4f(modelShader->a_colour, colourSides.x, colourSides.y, colourSides.z, 1.0f);
-
-        glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/box.mExtents.x);
-
-        ROTATE_90_X;
-        esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
-        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
-
-        //==================================================================================
-        glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/box.mExtents.y);
-
-        ROTATE_90_X;
-        esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
-        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
-
-        glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/box.mExtents.x);
-
-        ROTATE_90_X;
-        esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
-        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
-
-        //==================================================================================
-        glVertexAttrib4f(modelShader->a_colour, colourBottom.x, colourBottom.y, colourBottom.z, 1.0f);
-
-        glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/box.mExtents.z);
-
-        ROTATE_90_Y;
-        esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
-        glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
-
-        esPopMatrix();
+        // The hinge is at the front of the control surface, or at the quarter chord if it all moves. A positive
+        // angle adds lift, so it moves the trailing edge down, which is a negative turn about y.
+        const float hingeX = allMoving ? chord * 0.25f : -chord * 0.5f + flapChord;
+        Transform toHinge;
+        toHinge.SetIdentity();
+        toHinge.SetTrans(Vector3(-chord * 0.5f + flapChord * 0.5f - hingeX, 0.0f, 0.0f));
+        Transform hinge;
+        hinge.SetAxisAngle(Vector3(0.0f, 1.0f, 0.0f), -DegreesToRadians(wing->getFlapAngle()));
+        hinge.SetTrans(Vector3(hingeX, 0.0f, 0.0f));
+        // Darker, so the surface stands out even where the light is bright
+        const float shade = allMoving ? 1.0f : 0.6f;
+        RenderBox(toHinge * hinge * tm, Vector3(flapChord, box.mExtents.y, box.mExtents.z),
+            box.mColourTop * shade, box.mColourSides * shade, box.mColourFront * shade, box.mColourBottom * shade,
+            renderLevel);
     }
+
+    // Wheels, with a strut from the top of the suspension to the wheel, turned by any steering
+    if (physics)
+    {
+        const Vector3 strutColour(0.6f, 0.6f, 0.6f);
+        const Vector3 tyreColour(0.15f, 0.15f, 0.15f);
+        const AeroplanePhysics::Wheels& wheels = physics->GetWheels();
+        for (AeroplanePhysics::Wheels::const_iterator it = wheels.begin() ; it != wheels.end() ; ++it)
+        {
+            Vector3 top, centre, axle, up;
+            float radius;
+            it->GetDrawInfo(top, centre, axle, up, radius);
+            if (axle.GetLengthSquared() < 1e-8f || up.GetLengthSquared() < 1e-8f)
+                continue;
+
+            // The wheel's axes: x forwards, y along the axle and z up
+            Vector3 y = axle.GetNormalised();
+            Vector3 x = y.Cross(up);
+            if (x.GetLengthSquared() < 1e-8f)
+                continue;
+            x.Normalise();
+            Vector3 z = x.Cross(y);
+            Transform wheelTM;
+            wheelTM.SetIdentity();
+            wheelTM.m[0][0] = x.x; wheelTM.m[0][1] = x.y; wheelTM.m[0][2] = x.z;
+            wheelTM.m[1][0] = y.x; wheelTM.m[1][1] = y.y; wheelTM.m[1][2] = y.z;
+            wheelTM.m[2][0] = z.x; wheelTM.m[2][1] = z.y; wheelTM.m[2][2] = z.z;
+            wheelTM.SetTrans(centre);
+
+            // The tyre is three squares turned 30 degrees apart, which looks round enough
+            const float side = radius * 1.4142f;
+            const float width = radius * 0.6f;
+            for (int i = 0 ; i != 3 ; ++i)
+            {
+                Transform turn;
+                turn.SetAxisAngle(Vector3(0.0f, 1.0f, 0.0f), DegreesToRadians(30.0f * i));
+                RenderBox(turn * wheelTM * aeroplaneTM, Vector3(side, width, side),
+                    tyreColour, tyreColour, tyreColour, tyreColour, renderLevel);
+            }
+
+            // The strut, along the suspension
+            Vector3 strut = centre - top;
+            float length = strut.GetLength();
+            if (length > 1e-4f)
+            {
+                Vector3 sz = strut / length;
+                Vector3 sx = x - sz * x.Dot(sz);
+                if (sx.GetLengthSquared() < 1e-8f)
+                    sx = y.Cross(sz);
+                sx.Normalise();
+                Vector3 sy = sz.Cross(sx);
+                Transform strutTM;
+                strutTM.SetIdentity();
+                strutTM.m[0][0] = sx.x; strutTM.m[0][1] = sx.y; strutTM.m[0][2] = sx.z;
+                strutTM.m[1][0] = sy.x; strutTM.m[1][1] = sy.y; strutTM.m[1][2] = sy.z;
+                strutTM.m[2][0] = sz.x; strutTM.m[2][1] = sz.y; strutTM.m[2][2] = sz.z;
+                strutTM.SetTrans((top + centre) * 0.5f);
+                const float thickness = radius * 0.25f;
+                RenderBox(strutTM * aeroplaneTM, Vector3(thickness, thickness, length),
+                    strutColour, strutColour, strutColour, strutColour, renderLevel);
+            }
+        }
+    }
+}
+
+//======================================================================================================================
+void AeroplaneGraphics::RenderBox(const Transform& tm, const Vector3& extents, const Vector3& top,
+    const Vector3& sides, const Vector3& front, const Vector3& bottom, int renderLevel)
+{
+    const ModelShader* modelShader = (ModelShader*) ShaderManager::GetInstance().GetShader(SHADER_MODEL);
+    esPushMatrix();
+
+    GLMat44 glTM;
+    ConvertTransformToGLMat44(tm, glTM);
+    esMultMatrixf(&glTM[0][0]);
+
+    esScalef(extents.x, extents.y, extents.z);
+
+    glVertexAttribPointer(modelShader->a_position, 3, GL_FLOAT, GL_FALSE, 0, (GLvoid*) boxPoints);
+    glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/extents.z);
+
+    float c = ClampToRange(1.0f - mShadowAmount, 0.0f, 1.0f);
+    Vector3 colourTop = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : top;
+    Vector3 colourSides = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : sides;
+    Vector3 colourFront = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : front;
+    Vector3 colourBottom = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW ? Vector3(c, c, c) : bottom;
+
+
+    // draw the top and then round the sides
+    glVertexAttrib4f(modelShader->a_colour, colourTop.x, colourTop.y, colourTop.z, 1.0f);
+
+    esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+
+    //==================================================================================
+    // Front
+    glVertexAttrib4f(modelShader->a_colour, colourFront.x, colourFront.y, colourFront.z, 1.0f);
+
+    glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/extents.y);
+
+    ROTATE_90_Y;
+    esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+
+
+    //==================================================================================
+    // Sides
+    glVertexAttrib4f(modelShader->a_colour, colourSides.x, colourSides.y, colourSides.z, 1.0f);
+
+    glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/extents.x);
+
+    ROTATE_90_X;
+    esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+
+    //==================================================================================
+    glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/extents.y);
+
+    ROTATE_90_X;
+    esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+
+    glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/extents.x);
+
+    ROTATE_90_X;
+    esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+
+    //==================================================================================
+    glVertexAttrib4f(modelShader->a_colour, colourBottom.x, colourBottom.y, colourBottom.z, 1.0f);
+
+    glVertexAttrib3f(modelShader->a_normal, 0, 0, 1.0f/extents.z);
+
+    ROTATE_90_Y;
+    esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+
+    esPopMatrix();
 }
 
 //======================================================================================================================
@@ -874,7 +1011,7 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     DisableDepthMask disableDepthMask;
 
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     const ModelShader* modelShader = (ModelShader*) ShaderManager::GetInstance().GetShader(SHADER_MODEL);
 
     float specularAmount = 0.5f;
@@ -905,7 +1042,7 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
             {
                 float angle, angVel;
                 engine->GetRotation(angle, angVel);
-                float graphicsDeltaTime = PicaSim::GetInstance().GetCurrentUpdateDeltaTime();
+                float graphicsDeltaTime = SimHost::Get().GetCurrentUpdateDeltaTime();
                 float graphicsAngle = angVel * graphicsDeltaTime;
                 opacity = ClampToRange(graphicsAngle / DegreesToRadians(360.0f), 0.0f, 1.0f);
             }
@@ -953,7 +1090,7 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
 void AeroplaneGraphics::RenderUpdate3DS(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
     glDisable(GL_BLEND);
 
     Transform aeroplaneTM = mAeroplane->GetTransform();
@@ -981,7 +1118,7 @@ void AeroplaneGraphics::RenderUpdate3DS(Viewport* viewport, int renderLevel)
 //======================================================================================================================
 void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
 {
-    Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    Options& options = SimHost::Get().GetSettings().mOptions;
 
     int numWindStreamers = options.mNumWindStreamers;
     if (numWindStreamers)
@@ -1098,13 +1235,13 @@ void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
     const int numPoints = Minimum(options.mFrameworkSettings.mScreenWidth, 2048);
     const float graphPointTime = options.mGraphDuration / numPoints;
 
-    const Camera* camera = PicaSim::GetInstance().GetMainViewport().GetCamera();
+    const Camera* camera = SimHost::Get().GetMainViewport().GetCamera();
     if ( 
         (camera->GetCameraTarget() == mAeroplane || camera->GetCameraTransform() == mAeroplane) && 
-        PicaSim::GetInstance().GetSettings().mChallengeSettings.mChallengeMode == ChallengeSettings::CHALLENGE_FREEFLY
+        SimHost::Get().GetSettings().mChallengeSettings.mChallengeMode == ChallengeSettings::CHALLENGE_FREEFLY
         )
     {
-        if (PicaSim::GetInstance().GetStatus() == PicaSim::STATUS_FLYING)
+        if (SimHost::Get().GetStatus() == SimHost::STATUS_FLYING)
         {
             int numPts = (int) ((currentFlightTime - mLastGraphPointTime) / graphPointTime);
             if (numPts > 5)
@@ -1121,7 +1258,7 @@ void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
                 if (options.mGraphAltitude)
                 {
                     Transform aeroplaneTM = mAeroplane->GetTransform();
-                    float altitude = aeroplaneTM.GetTrans().z - PicaSim::GetInstance().GetObserver().GetTransform().GetTrans().z;
+                    float altitude = aeroplaneTM.GetTrans().z - SimHost::Get().GetObserverPosition().z;
                     RenderManager::GetInstance().GetDebugRenderer().SetGraphProperties(GRAPH_ALTITUDE, numPoints, 0.0f, options.mGraphAltitude, Vector3(0,1,1));
                     RenderManager::GetInstance().GetDebugRenderer().AddGraphPoint(GRAPH_ALTITUDE, altitude);
                 }
@@ -1202,7 +1339,7 @@ void AeroplaneGraphics::RenderDebug(Viewport* viewport, int renderLevel)
                     RenderManager::GetInstance().GetDebugRenderer().SetGraphProperties(
                         GRAPH_FPS, numPoints, 0.0f, options.mGraphFPS, Vector3(1,1,1));
                     RenderManager::GetInstance().GetDebugRenderer().AddGraphPoint(
-                        GRAPH_FPS, PicaSim::GetInstance().GetSettings().mStatistics.mFPS);
+                        GRAPH_FPS, SimHost::Get().GetSettings().mStatistics.mFPS);
                 }
                 else
                 {

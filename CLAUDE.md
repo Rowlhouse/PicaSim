@@ -189,6 +189,11 @@ All workflows trigger on push to `main` and `refactor1`, plus `workflow_dispatch
 
 ## Distribution Scripts
 
+**AeroEditor** (the aeroplane editor, desktop only) is packaged alongside PicaSim. `cmake --install` puts `AeroEditor` beside `PicaSim`, with `AeroEditorResources/` (its fonts and `docs/AeroplaneXML.md`, which its help and tooltips come from). It runs from the same data folder as PicaSim:
+- Windows: the installer adds a "PicaSim AeroEditor" Start menu shortcut (so searching for PicaSim finds it), working in the install folder
+- Linux: it's in the same AppImage, run with `--aeroeditor` (also a desktop action)
+- macOS: `macos_create_app_bundle.sh` also makes `PicaSim AeroEditor.app`, which holds only the editor and uses the data in `PicaSim.app` (found beside it, in Applications, or by Spotlight). The DMG, notarizing and the universal merge include it
+
 **macOS distribution pipeline** (run in order):
 1. `cmake --install build/macos-arm64 --config Release` — installs to `dist/PicaSim-<version>/`
 2. `./macos_create_app_bundle.sh dist/PicaSim-*/ dist` — creates `dist/PicaSim.app` with icon

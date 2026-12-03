@@ -2,6 +2,7 @@
 #include "PicaSim.h"
 #include "ShaderManager.h"
 #include "Shaders.h"
+#include "SimHost.h"
 
 #include "HeightfieldRuntime.h"
 #include "HeightfieldBuilder.h"
@@ -189,7 +190,7 @@ void Terrain::GetLocalTerrain(const Vector3 & pos,
     Vector3 pos21 = mHeightfield->getPos(i21, j21);
     Vector3 pos22 = mHeightfield->getPos(i22, j22);
     
-    const float plainHeight = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
+    const float plainHeight = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
     if (clampToPlain)
     {
         if (pos11.z < plainHeight)
@@ -250,7 +251,7 @@ float Terrain::GetTerrainHeightFast(float x0, float y0, bool clampToPlain) const
     float z21 = mHeightfield->getHeight(i21, j21);
     float z22 = mHeightfield->getHeight(i22, j22);
     
-    const float plainHeight = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
+    const float plainHeight = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
     if (clampToPlain)
     {
         if (z11 < plainHeight)
@@ -305,7 +306,7 @@ float Terrain::GetTerrainHeight(float x0, float y0, bool clampToPlain) const
     Vector3 pos21 = mHeightfield->getPos(i21, j21);
     Vector3 pos22 = mHeightfield->getPos(i22, j22);
     
-    const float plainHeight = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
+    const float plainHeight = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
     if (clampToPlain)
     {
         if (pos11.z < plainHeight)
@@ -432,7 +433,7 @@ void Terrain::CalculateLightmapTexture(unsigned int size, float gamma, const cha
     Vector3 ambientColour = RenderManager::GetInstance().GetLightingAmbientColour() * ambientMat;
     Vector3 diffuseColour = RenderManager::GetInstance().GetLightingDiffuseColour() * diffuseMat;
 
-    const TerrainSettings& ts = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings;
+    const TerrainSettings& ts = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings;
 
     const float plainHeight = ts.mPlainHeight;
     int n = mHeightfield->getSize();
@@ -586,9 +587,9 @@ void Terrain::Init(btDynamicsWorld& dynamicsWorld, LoadingScreenHelper* loadingS
     mLastCameraPosition = Vector3(0,0,0);
 
     mDynamicsWorld = &dynamicsWorld;
-    const TerrainSettings& ts = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings;
-    const LightingSettings& ls = PicaSim::GetInstance().GetSettings().mLightingSettings;
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+    const TerrainSettings& ts = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings;
+    const LightingSettings& ls = SimHost::Get().GetSettings().mLightingSettings;
+    const Options& options = SimHost::Get().GetSettings().mOptions;
 
     int n = 0;
     int nx = 0;
@@ -635,9 +636,9 @@ void Terrain::Init(btDynamicsWorld& dynamicsWorld, LoadingScreenHelper* loadingS
             float windBearing = readFloatFromXML(element, "windBearing");
             Vector3 cameraPos = readVector3FromXML(element, "cameraPos");
             float plainHeight = readFloatFromXML(element, "plainHeight");
-            PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mWindBearing = windBearing;
-            PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight = plainHeight;
-            PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mObserverPosition = cameraPos + Vector3(xMin, xMin, 0.0f);
+            SimHost::Get().GetSettings().mEnvironmentSettings.mWindBearing = windBearing;
+            SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight = plainHeight;
+            SimHost::Get().GetSettings().mEnvironmentSettings.mObserverPosition = cameraPos + Vector3(xMin, xMin, 0.0f);
         }
 
         n = (int)floor(2 * (log(nx - 1.0) / log(2.0)) + 0.5);
@@ -751,7 +752,7 @@ void Terrain::Init(btDynamicsWorld& dynamicsWorld, LoadingScreenHelper* loadingS
             }
             else
             {
-                const Language language = PicaSim::GetInstance().GetSettings().mOptions.mLanguage;
+                const Language language = SimHost::Get().GetSettings().mOptions.mLanguage;
                 ShowDialog("PicaSim", "Failed to load terrain file", TXT(PS_OK));
             }
 
@@ -904,7 +905,7 @@ void Terrain::Init(btDynamicsWorld& dynamicsWorld, LoadingScreenHelper* loadingS
 void Terrain::InitPhysics(LoadingScreenHelper* loadingScreen)
 {
     loadingScreen->Update("Terrain collision");
-    const TerrainSettings& terrainSettings = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings;
+    const TerrainSettings& terrainSettings = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings;
     if (terrainSettings.mCollideWithPlain)
     {
         // The Plain
@@ -1042,7 +1043,7 @@ void Terrain::Terminate()
 void Terrain::RenderUpdate(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     const EnvironmentSettings&es = gs.mEnvironmentSettings;
 
     DisableFog disableFog;
@@ -1087,7 +1088,7 @@ void Terrain::RenderUpdate(Viewport* viewport, int renderLevel)
 void Terrain::RenderPlain(Viewport* viewport)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     const EnvironmentSettings& es = gs.mEnvironmentSettings;
 
     const TerrainPanoramaShader* terrainPanoramaShader = (TerrainPanoramaShader*) ShaderManager::GetInstance().GetShader(SHADER_TERRAIN_PANORAMA);
@@ -1206,7 +1207,7 @@ void Terrain::RenderPlain(Viewport* viewport)
 void Terrain::RenderHeightfield(Viewport* viewport)
 {
     TRACE_METHOD_ONLY(FRAME_1);
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     const EnvironmentSettings&es = gs.mEnvironmentSettings;
 
     if (!mHeightfield)
@@ -1222,7 +1223,7 @@ void Terrain::RenderHeightfield(Viewport* viewport)
 
     float lod;
     bool clip;
-    if (PicaSim::GetInstance().GetMode() == PicaSim::MODE_GROUND)
+    if (SimHost::Get().GetMode() == SimHost::MODE_GROUND)
     {
         lod = gs.mOptions.mGroundViewTerrainLOD;
         clip = gs.mOptions.mGroundViewUpdateTerrainLOD;
@@ -1266,7 +1267,7 @@ void Terrain::RenderHeightfield(Viewport* viewport)
         mLastLOD = lod;
         mLastCameraPosition = cameraPosition;
 
-        const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
+        const Options& options = SimHost::Get().GetSettings().mOptions;
         if (mTerrainVertexBuffer)
             glDeleteBuffers(1, &mTerrainVertexBuffer);
         mTerrainVertexBuffer = 0;
@@ -1470,7 +1471,7 @@ void Terrain::RenderHeightfield(Viewport* viewport)
 void Terrain::RenderTerrainWireframe(Viewport* viewport)
 {
     TRACE_METHOD_ONLY(FRAME_1);
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
 
     if (!gs.mOptions.mTerrainWireframe)
         return;
@@ -1539,7 +1540,7 @@ void RenderTerrainQuad(Heightfield::HeightfieldRuntime& heightfield, int i, int 
         pts[3] = heightfield.getPos(i,   j+1);
     }
 
-    float plainHeight = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
+    float plainHeight = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
     if (pts[0].z < plainHeight) pts[0].z = plainHeight;
     if (pts[1].z < plainHeight) pts[1].z = plainHeight;
     if (pts[2].z < plainHeight) pts[2].z = plainHeight;
@@ -1625,7 +1626,7 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
 {
     TRACE_METHOD_ONLY(ONCE_2);
 
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     Vector3 dirToLight = -RenderManager::GetInstance().GetLightingDirection().GetNormalised();
 
     // Avoid problems with light directly overhead
@@ -1636,7 +1637,7 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
     }
 
     bool useBlob = true;
-    if (&shadowCaster == (void*) PicaSim::GetInstance().GetPlayerAeroplane()->GetGraphics())
+    if (&shadowCaster == (void*) SimHost::Get().GetPlayerAeroplane()->GetGraphics())
     {
         if (gs.mOptions.mControlledPlaneShadows == Options::NONE)
             return;
@@ -1786,7 +1787,7 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
 
     // Determine whether to use blur shader for projected shadows
     float shadowBlur = RenderManager::GetInstance().GetShadowBlur()
-        * PicaSim::GetInstance().GetSettings().mOptions.mShadowBlurMultiplier;
+        * SimHost::Get().GetSettings().mOptions.mShadowBlurMultiplier;
     bool useBlurShader = (shadowBlur > 0.001f) && !useBlob;
 #if defined(PICASIM_IOS)
     // Shadow blur shader not supported on iOS (Metal/OpenGL ES 2.0 constraints)
@@ -1805,7 +1806,7 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
         glEnableVertexAttribArray(shadowBlurShader->a_texCoord);
         glUniform4f(shadowBlurShader->u_colour, 1.0f, 1.0f, 1.0f, shadowAmount);
         // Set blur-specific uniforms
-        int fboSize = 1 << PicaSim::GetInstance().GetSettings().mOptions.mProjectedShadowDetail;
+        int fboSize = 1 << SimHost::Get().GetSettings().mOptions.mProjectedShadowDetail;
         glUniform2f(shadowBlurShader->u_texelSize, 1.0f / fboSize, 1.0f / fboSize);
         glUniform1f(shadowBlurShader->u_blurAmount, shadowBlur);
     }
@@ -1913,6 +1914,11 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
     // Ensure no VBO is bound before passing client-side arrays to RenderTerrainQuad
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
+    // Pull the shadow towards the camera in the depth buffer, so the ground it lies on doesn't hide it. The shift
+    // above isn't always enough, for example with a 16 bit depth buffer or when looking along the ground.
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-1.0f, -4.0f);
+
     for (int i = i0 - di ; i < i0 + di + 1; ++i)
     {
         if (i < 0 || i > heightfieldSize-2)
@@ -1925,6 +1931,9 @@ void Terrain::RenderShadow(RenderObject& shadowCaster, const Vector3& shadowCast
             RenderTerrainQuad(*mHeightfield, i, j, a_position, a_texCoord);
         }
     }
+
+    glPolygonOffset(0.0f, 0.0f);
+    glDisable(GL_POLYGON_OFFSET_FILL);
 
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 

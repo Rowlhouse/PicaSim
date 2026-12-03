@@ -7,6 +7,7 @@
 #include "Menus/PicaDialog.h"
 #include "AeroplanePhysics.h"
 #include "../Platform/S3ECompat.h"
+#include "SimHost.h"
 
 std::unique_ptr<Environment> Environment::mInstance;
 
@@ -62,7 +63,7 @@ static bool CanLoadScenery(const GameSettings& gs)
 bool Environment::Init(LoadingScreenHelper* loadingScreen)
 {
     TRACE_FUNCTION_ONLY(ONCE_1);
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
 
     if (!CanLoadScenery(gs))
     {
@@ -70,7 +71,7 @@ bool Environment::Init(LoadingScreenHelper* loadingScreen)
         // doesn't happen every time.
         const Language language = gs.mOptions.mLanguage;
         ShowDialog("PicaSim", TXT(PS_FAILEDTOLOADENVIRONMENT), TXT(PS_OK));
-        GameSettings& settings = PicaSim::GetInstance().GetSettings();
+        GameSettings& settings = SimHost::Get().GetSettings();
         settings.mEnvironmentSettings = EnvironmentSettings();
         settings.mObjectsSettings = ObjectsSettings();
         if (!CanLoadScenery(settings))
@@ -108,7 +109,7 @@ bool Environment::Init(LoadingScreenHelper* loadingScreen)
     if (!success)
     {
         // tidy up and return failure
-        const Language language = PicaSim::GetInstance().GetSettings().mOptions.mLanguage;
+        const Language language = SimHost::Get().GetSettings().mOptions.mLanguage;
         ShowDialog("PicaSim", TXT(PS_FAILEDTOLOADENVIRONMENT), TXT(PS_OK));
         return false;
     }
@@ -192,7 +193,7 @@ bool Environment::Init(LoadingScreenHelper* loadingScreen)
     mInstance->mObjectEditingTexture->SetFormatHW(CIwImage::RGBA_4444);
     mInstance->mObjectEditingTexture->Upload();
 
-    ObjectsSettings& os = PicaSim::GetInstance().GetSettings().mObjectsSettings;
+    ObjectsSettings& os = SimHost::Get().GetSettings().mObjectsSettings;
     for (size_t i = 0 ; i != os.mBoxes.size() ; ++i)
     {
         ObjectsSettings::Box& box = os.mBoxes[i];
@@ -220,7 +221,7 @@ void Environment::Terminate()
     mInstance->mObjectEditingTexture.reset();
 
     // Clear any runtime record of boxes
-    ObjectsSettings& os = PicaSim::GetInstance().GetSettings().mObjectsSettings;
+    ObjectsSettings& os = SimHost::Get().GetSettings().mObjectsSettings;
     for (ObjectsSettings::Boxes::iterator it = os.mBoxes.begin() ; it != os.mBoxes.end() ; ++it)
     {
         it->mObject = 0;
@@ -252,7 +253,7 @@ Environment::~Environment()
 //======================================================================================================================
 void Environment::UpdateWind(float deltaTime)
 {
-    const GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    const GameSettings& gs = SimHost::Get().GetSettings();
     const EnvironmentSettings& es = gs.mEnvironmentSettings;
 
     float windBearing = es.mWindBearing;
@@ -292,15 +293,15 @@ void Environment::UpdateWind(float deltaTime)
 //======================================================================================================================
 void Environment::EntityUpdate(float deltaTime, int entityLevel)
 {
-    GameSettings& gs = PicaSim::GetInstance().GetSettings();
+    GameSettings& gs = SimHost::Get().GetSettings();
     ObjectsSettings& os = gs.mObjectsSettings;
 
     mTime += deltaTime;
 
     UpdateWind(deltaTime);
 
-    if (PicaSim::GetInstance().GetPlayerAeroplane())
-        mThermalManager.Update(deltaTime, PicaSim::GetInstance().GetPlayerAeroplane()->GetTransform().GetTrans());
+    if (SimHost::Get().GetPlayerAeroplane())
+        mThermalManager.Update(deltaTime, SimHost::Get().GetPlayerAeroplane()->GetTransform().GetTrans());
 
     if (gs.mOptions.mEnableObjectEditing && !mObjectEditingOverlay)
     {
@@ -347,7 +348,7 @@ float Environment::GetZeroWindHeightFast(float x0, float y0) const
     unsigned i11, j11, i22, j22;
     unsigned i12, j12, i21, j21;
     
-    const float plainHeight = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
+    const float plainHeight = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
     mTerrain.GetIndex(x0, y0, i11, j11);
     
     i12 = i11;
@@ -401,7 +402,7 @@ float Environment::GetZeroWindHeight(float x0, float y0) const
     unsigned i11, j11, i22, j22;
     unsigned i12, j12, i21, j21;
     
-    const float plainHeight = PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
+    const float plainHeight = SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mPlainHeight;
     mTerrain.GetIndex(x0, y0, i11, j11);
     
     i12 = i11;
@@ -456,7 +457,7 @@ static float GetWindSpeedAtHeight(float freeWindSpeed, float height, float bound
 //======================================================================================================================
 TurbulenceData Environment::PrepareTurbulenceData(const Vector3& pos)
 {
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
 
     TurbulenceData turbulenceData;
     turbulenceData.mPosition = pos;
@@ -590,7 +591,7 @@ Vector3 Environment::GetWindDirection(uint32 windType) const
 //======================================================================================================================
 float Environment::GetSurfaceRoughness(const Vector3& pos) const
 {
-    return PicaSim::GetInstance().GetSettings().mEnvironmentSettings.mTerrainSettings.mSurfaceRoughness;
+    return SimHost::Get().GetSettings().mEnvironmentSettings.mTerrainSettings.mSurfaceRoughness;
 }
 
 //======================================================================================================================
@@ -614,7 +615,7 @@ float GetAdjustedWindSpeedBelowZeroWindHeight(float windSpeed, float z, float ze
 //======================================================================================================================
 Vector3 Environment::GetWindAtPosition(const Vector3& pos, uint32 windType, const TurbulenceData* turbulenceData) const
 {
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
 
     const float minWindHeight = 0.5f;
 
@@ -753,7 +754,7 @@ void Environment::InitZeroFlowHeightfield(LoadingScreenHelper* loadingScreen)
 {
     if (loadingScreen) loadingScreen->Update("Initialise wind");
 
-    const EnvironmentSettings& es = PicaSim::GetInstance().GetSettings().mEnvironmentSettings;
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
 
     const float plainHeight = es.mTerrainSettings.mPlainHeight;
     const Heightfield::HeightfieldRuntime& heightfield = mTerrain.GetHeightfield();

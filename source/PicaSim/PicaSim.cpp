@@ -58,6 +58,7 @@ bool PicaSim::Init(GameSettings& gameSettings, LoadingScreenHelper* loadingScree
     TRACE_FILE_IF(ONCE_1) TRACE("PicaSim::Init num gates = %d num checkpoints = %d", cs.mGates.size(), cs.mCheckpoints.size());
 
     mInstance.reset(new PicaSim(gameSettings));
+    SetHost(mInstance.get());
 
     // TODO make a single Framework::Init
 
@@ -295,6 +296,7 @@ void PicaSim::Terminate()
     if (mInstance->mSound)
         AudioManager::GetInstance().UnloadSound(mInstance->mSound);
 
+    SetHost(nullptr);
     mInstance.reset();
 }
 

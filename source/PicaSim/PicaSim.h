@@ -6,6 +6,7 @@
 #include "HumanController.h"
 #include "Observer.h"
 #include "GameSettings.h"
+#include "SimHost.h"
 
 #include "Framework.h"
 
@@ -34,24 +35,9 @@ enum CameraID
     CAMERA_ZOOM
 };
 
-class PicaSim
+class PicaSim : public SimHost
 {
 public:
-    enum Mode
-    {
-        MODE_GROUND,
-        MODE_AEROPLANE,
-        MODE_CHASE,
-        MODE_WALK,
-        MODE_MAX
-    };
-
-    enum Status
-    {
-        STATUS_FLYING,
-        STATUS_PAUSED
-    };
-
     enum UpdateResult
     {
         UPDATE_CONTINUE,
@@ -72,37 +58,39 @@ public:
     // Returns when it's time to quit
     UpdateResult Update(int64 deltaTimeMs);
 
-    Mode GetMode() const {return mMode;}
+    Mode GetMode() const OVERRIDE {return mMode;}
     void SetMode(Mode mode) {mMode = mode;}
 
-    Status GetStatus() const {return mStatus;}
+    Status GetStatus() const OVERRIDE {return mStatus;}
     void SetStatus(Status status) {mStatus = status;}
 
-    GameSettings& GetSettings() {return mGameSettings;}
-    const GameSettings& GetSettings() const {return mGameSettings;}
+    GameSettings& GetSettings() OVERRIDE {return mGameSettings;}
+    const GameSettings& GetSettings() const OVERRIDE {return mGameSettings;}
 
-    Aeroplane* GetPlayerAeroplane() {return mPlayerAeroplane.get();}
-    const Aeroplane* GetPlayerAeroplane() const {return mPlayerAeroplane.get();}
+    Aeroplane* GetPlayerAeroplane() OVERRIDE {return mPlayerAeroplane.get();}
+    const Aeroplane* GetPlayerAeroplane() const OVERRIDE {return mPlayerAeroplane.get();}
 
     /// This returns the unclamped total timestep delta
-    float GetCurrentUpdateDeltaTime() const {return mCurrentDeltaTime;}
+    float GetCurrentUpdateDeltaTime() const OVERRIDE {return mCurrentDeltaTime;}
 
-    const Viewport& GetMainViewport() const {return *mViewport;}
+    const Viewport& GetMainViewport() const OVERRIDE {return *mViewport;}
 
     const Observer& GetObserver() const {return *mObserver;}
     Observer& GetObserver() {return *mObserver;}
 
+    Vector3 GetObserverPosition() const OVERRIDE {return mObserver->GetTransform().GetTrans();}
+
     void ReinitOverlays();
 
-    float GetTimeScale() const {return mActualTimeScale;}
+    float GetTimeScale() const OVERRIDE {return mActualTimeScale;}
 
     /// Adds the Aeroplane as a potential camera target
     void AddCameraTarget(Aeroplane* cameraAeroplane);
     void RemoveCameraTarget(Aeroplane* cameraAeroplane);
     void AddRemoveCameraTarget(Aeroplane* cameraAeroplane, bool add);
 
-    void AddAeroplane(Aeroplane* aeroplane);
-    void RemoveAeroplane(Aeroplane* aeroplane);
+    void AddAeroplane(Aeroplane* aeroplane) OVERRIDE;
+    void RemoveAeroplane(Aeroplane* aeroplane) OVERRIDE;
     size_t GetNumAeroplanes() const {return mAeroplanes.size();}
     Aeroplane* GetAeroplane(size_t iPlane) {return iPlane < mAeroplanes.size() ? mAeroplanes[iPlane] : 0;}
     const Aeroplane* GetAeroplane(size_t iPlane) const {return iPlane < mAeroplanes.size() ? mAeroplanes[iPlane] : 0;}
@@ -110,9 +98,9 @@ public:
     bool GetShowUI() const {return mShowUI;}
     bool GetShowVRUI() const {return mShowVRUI;}
 
-    ParticleEngine& GetParticleEngine() {return mParticleEngine;}
+    ParticleEngine& GetParticleEngine() OVERRIDE {return mParticleEngine;}
 
-    class Challenge* GetChallenge() {return mChallenge.get();}
+    class Challenge* GetChallenge() OVERRIDE {return mChallenge.get();}
     const class Challenge* GetChallenge() const {return mChallenge.get();}
 
 private:
