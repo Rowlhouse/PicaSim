@@ -15,6 +15,7 @@ public:
         TOOL_SELECT,
         TOOL_MOVE,
         TOOL_ROTATE,
+        TOOL_SCALE,
         CYCLE_TOOL,
         TOGGLE_SPACE,
         FOCUS,

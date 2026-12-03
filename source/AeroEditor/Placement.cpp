@@ -47,10 +47,10 @@ int GetValueSource(const XmlText& xml, int element, const std::string& attribute
     flipped = e.mName == "Wing" && IsTrue(e.GetAttribute("mirror")) && MirrorFlips(attribute);
     if (e.GetAttribute(attribute))
         return element;
+    // A value that neither gives comes from the copied element, so setting it there changes both, as setting one it
+    // does give would
     int source = GetCopySource(xml, element);
-    if (source >= 0 && xml.GetElement(source).GetAttribute(attribute))
-        return source;
-    return element;
+    return source >= 0 ? source : element;
 }
 
 //======================================================================================================================

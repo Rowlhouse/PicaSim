@@ -127,6 +127,7 @@ private:
     void PrepareGizmo(GizmoTarget& gizmo) const;
     /// Makes the changes from dragging the manipulator
     void ApplyGizmo(const GizmoTarget& gizmo);
+    Vector3 mScaleStartExtents = Vector3(1, 1, 1); ///< The selected part's extents when scaling started
     void DuplicateElement(int element);
     /// Adds a new part with its usual settings filled in, inside parent or, if after isn't -1, straight after it
     void AddNewPart(int parent, int after, const std::string& type);

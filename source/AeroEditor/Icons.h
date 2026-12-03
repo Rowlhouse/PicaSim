@@ -11,6 +11,7 @@
 #define ICON_SELECT           "\xee\x87\x83" // mouse-pointer-2: The Select tool
 #define ICON_MOVE             "\xee\x84\xa1" // move: The Move tool
 #define ICON_ROTATE           "\xee\x8b\xaa" // rotate-3d: The Rotate tool
+#define ICON_SCALE            "\xee\x8b\xab" // scale-3d: The Scale tool
 #define ICON_LOCAL            "\xee\x8b\xbe" // axis-3d: Local axes
 #define ICON_WORLD            "\xee\x83\xa8" // globe: World axes
 #define ICON_MODEL            "\xee\x87\x9e" // plane: The 3D model, and Model elements

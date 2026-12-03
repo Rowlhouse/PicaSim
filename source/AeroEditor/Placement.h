@@ -24,7 +24,8 @@ bool SetEffectiveFloat(XmlText& xml, int element, const std::string& attribute, 
 /// The element that this one copies, or -1 if it doesn't copy one (or the one it names isn't there)
 int GetCopySource(const XmlText& xml, int element);
 
-/// The element whose attribute PicaSim would read for this element, and whether the value is flipped
+/// The element whose attribute PicaSim would read for this element, and whether the value is flipped. If neither
+/// gives it, that's the copied element, so setting it there changes both.
 int GetValueSource(const XmlText& xml, int element, const std::string& attribute, bool& flipped);
 
 /// The part's position and orientation in the aeroplane's axes, as Wing::Init works them out: the angle-axis

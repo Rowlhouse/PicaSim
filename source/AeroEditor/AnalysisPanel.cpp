@@ -3,6 +3,7 @@
 #include "SummaryPanel.h"
 #include "Theme.h"
 #include "Icons.h"
+#include "PlotAxes.h"
 
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
@@ -41,13 +42,27 @@ void PlotCurve(const char* label, const WindTunnelResult& result, float WindTunn
 }
 
 //======================================================================================================================
+float GetLD(const WindTunnelPoint& p)
+{
+    return p.mCD != 0.0f ? p.mCL / p.mCD : 0.0f;
+}
+
+//======================================================================================================================
+/// The range of one of the results' values, or of the lift / drag if value is null
+void AddToRange(PlotRange& range, const WindTunnelResult& result, float WindTunnelPoint::*value)
+{
+    for (const WindTunnelPoint& p : result.mPoints)
+        range.Add(value ? p.*value : GetLD(p));
+}
+
+//======================================================================================================================
 void PlotLD(const WindTunnelResult& result, bool reference)
 {
     std::vector<float> xs, ys;
     for (const WindTunnelPoint& p : result.mPoints)
     {
         xs.push_back(p.mAlpha);
-        ys.push_back(p.mCD != 0.0f ? p.mCL / p.mCD : 0.0f);
+        ys.push_back(GetLD(p));
     }
     ImPlotSpec spec;
     if (reference)
@@ -356,6 +371,22 @@ void AnalysisPanel::DrawResults(const Aeroplane& aeroplane)
     const bool reference = mShowCentred && mHasReference && !mResultCentred && mReference.mProblem.empty();
     ImVec2 size = ImGui::GetContentRegionAvail();
     size.y = std::max(size.y, ImGui::GetFontSize() * 20.0f);
+    // Each axis covers a whole number of ticks, so it only changes when a curve passes one, and the graphs don't
+    // jitter as the controls move
+    PlotRange alphas;
+    for (const WindTunnelPoint& p : mResult.mPoints)
+        alphas.Add(p.mAlpha);
+    const float fontSize = ImGui::GetFontSize();
+    auto setupAxes = [&](const char* label, float WindTunnelPoint::*value)
+    {
+        PlotRange range;
+        AddToRange(range, mResult, value);
+        if (reference)
+            AddToRange(range, mReference, value);
+        ImPlot::SetupAxes("Angle of attack (\xc2\xb0)", label);
+        SetupRoundedAxis(ImAxis_X1, alphas, fontSize * 3.5f, false);
+        SetupRoundedAxis(ImAxis_Y1, range, fontSize * 1.2f);
+    };
     if (ImPlot::BeginSubplots("##curves", 2, 2, size, ImPlotSubplotFlags_LinkAllX))
     {
         struct Graph
@@ -372,8 +403,7 @@ void AnalysisPanel::DrawResults(const Aeroplane& aeroplane)
         {
             if (ImPlot::BeginPlot(graph.mTitle, ImVec2(), ImPlotFlags_NoLegend))
             {
-                ImPlot::SetupAxes("Angle of attack (\xc2\xb0)", graph.mLabel, ImPlotAxisFlags_AutoFit,
-                    ImPlotAxisFlags_AutoFit);
+                setupAxes(graph.mLabel, graph.mValue);
                 if (reference)
                     PlotCurve(graph.mLabel, mReference, graph.mValue, true);
                 PlotCurve(graph.mLabel, mResult, graph.mValue, false);
@@ -401,7 +431,7 @@ void AnalysisPanel::DrawResults(const Aeroplane& aeroplane)
         }
         if (ImPlot::BeginPlot("Lift / drag", ImVec2(), ImPlotFlags_NoLegend))
         {
-            ImPlot::SetupAxes("Angle of attack (\xc2\xb0)", "L/D", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+            setupAxes("L/D", nullptr);
             if (reference)
                 PlotLD(mReference, true);
             PlotLD(mResult, false);

@@ -147,7 +147,8 @@ void EditorView::LookFrom(ViewDirection direction, const Vector3& aeroplaneCentr
 }
 
 //======================================================================================================================
-void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre, float aeroplaneSize, bool& rebuild)
+void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre, float aeroplaneSize, bool selected,
+                             const GizmoTarget& gizmo, bool& rebuild)
 {
     // Put the next widget on the same line if it fits, or start a new line. extraGap leaves a little more space, to
     // separate groups.
@@ -163,24 +164,37 @@ void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre,
     char tooltip[256];
     int tool = (int) mTool;
 
-    // The tools, as a group of buttons with the current one lit
+    // The tools, as a group of buttons with the current one lit, and greyed out if the selected part can't use them
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, ImGui::GetStyle().ItemSpacing.y));
     if (ToggleButton(ICON_SELECT " Select", tool == TOOL_SELECT))
         tool = TOOL_SELECT;
     snprintf(tooltip, sizeof(tooltip), "Click on a part to select it (%s)", mKeys.GetKeysText(KeyBindings::TOOL_SELECT));
     ImGui::SetItemTooltip("%s", tooltip);
     ImGui::SameLine();
+    ImGui::BeginDisabled(selected && !gizmo.mCanMove);
     if (ToggleButton(ICON_MOVE " Move", tool == TOOL_MOVE))
         tool = TOOL_MOVE;
     snprintf(tooltip, sizeof(tooltip), "Drag the arrows to move the selected part. Hold Ctrl for 5 mm steps (%s)",
         mKeys.GetKeysText(KeyBindings::TOOL_MOVE));
     ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::EndDisabled();
     ImGui::SameLine();
+    ImGui::BeginDisabled(selected && !gizmo.mCanRotate);
     if (ToggleButton(ICON_ROTATE " Rotate", tool == TOOL_ROTATE))
         tool = TOOL_ROTATE;
     snprintf(tooltip, sizeof(tooltip), "Drag the rings to rotate the selected part. Hold Ctrl for 1 degree steps (%s)",
         mKeys.GetKeysText(KeyBindings::TOOL_ROTATE));
     ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(selected && !gizmo.mCanScale);
+    if (ToggleButton(ICON_SCALE " Scale", tool == TOOL_SCALE))
+        tool = TOOL_SCALE;
+    snprintf(tooltip, sizeof(tooltip), "Drag the handles to change the size (extents) of the selected wing, fuselage "
+        "or shape along its own axes, or the middle to scale it evenly. Hold Ctrl for 5%% steps (%s)",
+        mKeys.GetKeysText(KeyBindings::TOOL_SCALE));
+    ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::EndDisabled();
     ImGui::PopStyleVar();
 
     // Tool keys, unless the right button is held for moving the camera
@@ -192,19 +206,28 @@ void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre,
             tool = TOOL_MOVE;
         if (mKeys.Pressed(KeyBindings::TOOL_ROTATE))
             tool = TOOL_ROTATE;
+        if (mKeys.Pressed(KeyBindings::TOOL_SCALE))
+            tool = TOOL_SCALE;
         if (mKeys.Pressed(KeyBindings::CYCLE_TOOL))
             tool = (tool + 1) % NUM_TOOLS;
-        if (mKeys.Pressed(KeyBindings::TOGGLE_SPACE))
+        if (mKeys.Pressed(KeyBindings::TOGGLE_SPACE) && tool != TOOL_SCALE)
             mLocalAxes = !mLocalAxes;
     }
     mTool = (Tool) tool;
 
+    // Scaling is always along the part's own axes
     sameLineIfFits(ICON_WORLD " World");
-    if (ImGui::Button(mLocalAxes ? ICON_LOCAL " Local" : ICON_WORLD " World"))
+    const bool scaling = mTool == TOOL_SCALE;
+    ImGui::BeginDisabled(scaling);
+    if (ImGui::Button(mLocalAxes || scaling ? ICON_LOCAL " Local" : ICON_WORLD " World"))
         mLocalAxes = !mLocalAxes;
-    snprintf(tooltip, sizeof(tooltip), "Whether the manipulator follows the part's own axes or the aeroplane's (%s)",
-        mKeys.GetKeysText(KeyBindings::TOGGLE_SPACE));
+    if (scaling)
+        snprintf(tooltip, sizeof(tooltip), "Scaling is always along the part's own axes");
+    else
+        snprintf(tooltip, sizeof(tooltip), "Whether the manipulator follows the part's own axes or the aeroplane's (%s)",
+            mKeys.GetKeysText(KeyBindings::TOGGLE_SPACE));
     ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::EndDisabled();
     // What's shown, as buttons that stay lit while they're on
     sameLineIfFits(ICON_MODEL " Model", groupGap);
     if (ToggleButton(ICON_MODEL " Model", mShowModel))
@@ -287,7 +310,7 @@ bool EditorView::Draw(const Vector3& aeroplaneCentre, float aeroplaneSize, float
                       const std::vector<PartBox>& parts, int selectedElement, int& clickedElement, GizmoTarget& gizmo)
 {
     bool rebuild = false;
-    DrawToolbar(airflowSpeed, aeroplaneCentre, aeroplaneSize, rebuild);
+    DrawToolbar(airflowSpeed, aeroplaneCentre, aeroplaneSize, selectedElement >= 0, gizmo, rebuild);
 
     for (int i = 0 ; i != NUM_VIEWS ; ++i)
     {
@@ -489,7 +512,8 @@ void EditorView::Navigate(bool imageHovered, float aeroplaneSize)
 void EditorView::DrawGizmo(GizmoTarget& gizmo, const ImVec2& imageMin, int width, int height)
 {
     bool wasUsing = mUsingGizmo;
-    bool active = (mTool == TOOL_MOVE && gizmo.mCanMove) || (mTool == TOOL_ROTATE && gizmo.mCanRotate);
+    bool active = (mTool == TOOL_MOVE && gizmo.mCanMove) || (mTool == TOOL_ROTATE && gizmo.mCanRotate) ||
+        (mTool == TOOL_SCALE && gizmo.mCanScale);
     if (!active)
     {
         if (wasUsing)
@@ -532,9 +556,22 @@ void EditorView::DrawGizmo(GizmoTarget& gizmo, const ImVec2& imageMin, int width
     bool snapping = ImGui::GetIO().KeyCtrl;
     float moveSnap[3] = {0.005f, 0.005f, 0.005f};
     float rotateSnap[3] = {1.0f, 1.0f, 1.0f};
-    ImGuizmo::OPERATION operation = mTool == TOOL_MOVE ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE;
-    if (ImGuizmo::Manipulate(view, projection, operation, mLocalAxes ? ImGuizmo::LOCAL : ImGuizmo::WORLD, model,
-        nullptr, snapping ? (mTool == TOOL_MOVE ? moveSnap : rotateSnap) : nullptr))
+    float scaleSnap[3] = {0.05f, 0.05f, 0.05f};
+    if (mTool == TOOL_SCALE)
+    {
+        // The matrix comes back scaled from where it was when the drag started, along the part's own axes. The
+        // part's transform stays as it is, and the app changes its size.
+        if (ImGuizmo::Manipulate(view, projection, ImGuizmo::SCALE, ImGuizmo::LOCAL, model, nullptr,
+            snapping ? scaleSnap : nullptr))
+        {
+            gizmo.mScale = Vector3(Vector3(model[0], model[1], model[2]).GetLength(),
+                Vector3(model[4], model[5], model[6]).GetLength(), Vector3(model[8], model[9], model[10]).GetLength());
+            gizmo.mScaled = true;
+        }
+    }
+    else if (ImGuizmo::Manipulate(view, projection, mTool == TOOL_MOVE ? ImGuizmo::TRANSLATE : ImGuizmo::ROTATE,
+        mLocalAxes ? ImGuizmo::LOCAL : ImGuizmo::WORLD, model, nullptr,
+        snapping ? (mTool == TOOL_MOVE ? moveSnap : rotateSnap) : nullptr))
     {
         Vector3 x(model[0], model[1], model[2]);
         Vector3 y(model[4], model[5], model[6]);

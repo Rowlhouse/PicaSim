@@ -175,6 +175,7 @@ void EditorApp::PrepareGizmo(GizmoTarget& gizmo) const
         return;
     gizmo.mCanMove = help->GetSetting("positionX") != nullptr;
     gizmo.mCanRotate = help->GetSetting("rotationX") != nullptr;
+    gizmo.mCanScale = help->GetSetting("extentsX") != nullptr;
     if (!gizmo.mCanMove)
         return;
     gizmo.mTM = GetPartTransform(xml, mSelected, mAeroplane->GetAeroplaneSettings().mSizeScale) *
@@ -189,6 +190,30 @@ void EditorApp::ApplyGizmo(const GizmoTarget& gizmo)
     {
         mDocument.BeginEdit();
         mDragging = true;
+        // Scaling is from the size when the drag started
+        if (gizmo.mCanScale && mSelected >= 0)
+        {
+            const XmlText& xml = mDocument.GetAeroplane();
+            const ElementHelp* help = mHelp.GetElement(xml.GetElement(mSelected).mName);
+            const char* names[3] = {"extentsX", "extentsY", "extentsZ"};
+            float extents[3];
+            for (int i = 0 ; i != 3 ; ++i)
+            {
+                const SettingHelp* setting = help ? help->GetSetting(names[i]) : nullptr;
+                float defaultValue = setting ? (float) atof(setting->mDefault.c_str()) : 0.0f;
+                extents[i] = GetEffectiveFloat(xml, mSelected, names[i], defaultValue);
+            }
+            mScaleStartExtents = Vector3(extents[0], extents[1], extents[2]);
+        }
+    }
+    if (gizmo.mScaled && mDragging && mSelected >= 0)
+    {
+        XmlText& xml = mDocument.GetAeroplane();
+        bool changed = SetEffectiveFloat(xml, mSelected, "extentsX", mScaleStartExtents.x * gizmo.mScale.x);
+        changed = SetEffectiveFloat(xml, mSelected, "extentsY", mScaleStartExtents.y * gizmo.mScale.y) || changed;
+        changed = SetEffectiveFloat(xml, mSelected, "extentsZ", mScaleStartExtents.z * gizmo.mScale.z) || changed;
+        if (changed)
+            mDocument.MarkChanged();
     }
     if (gizmo.mChanged && mDragging && mSelected >= 0 && mAeroplane)
     {

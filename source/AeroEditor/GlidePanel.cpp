@@ -3,6 +3,7 @@
 #include "SummaryPanel.h"
 #include "Theme.h"
 #include "Icons.h"
+#include "PlotAxes.h"
 
 #include "Aeroplane.h"
 
@@ -249,11 +250,30 @@ void GlidePanel::DrawResults()
     const bool trim = mResult.mSettings.mTrim;
     ImVec2 size = ImGui::GetContentRegionAvail();
     size.y = std::max(size.y, ImGui::GetFontSize() * 20.0f);
-    if (ImPlot::BeginSubplots("##glide", 1, trim ? 3 : 2, size, ImPlotSubplotFlags_LinkAllX))
+
+    // Each axis covers a whole number of ticks, so the graphs don't jitter as the results change
+    const int columns = trim ? 3 : 2;
+    PlotRange speedRange;
+    speedRange.Add(speeds);
+    if (mResult.mHasBestGlide)
+        speedRange.Add(0.0);   // The tangent starts at the origin
+    const float fontSize = ImGui::GetFontSize();
+    auto setupAxes = [&](const char* label, const PlotRange& range)
+    {
+        ImPlot::SetupAxes("Airspeed (m/s)", label);
+        SetupRoundedAxis(ImAxis_X1, speedRange, fontSize * 3.5f);
+        SetupRoundedAxis(ImAxis_Y1, range, fontSize * 1.2f);
+    };
+    if (ImPlot::BeginSubplots("##glide", 1, columns, size, ImPlotSubplotFlags_LinkAllX))
     {
         if (ImPlot::BeginPlot("Sink rate", ImVec2(), ImPlotFlags_NoLegend))
         {
-            ImPlot::SetupAxes("Airspeed (m/s)", "Vertical speed (m/s)", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+            // Including the tangent from the origin
+            PlotRange range;
+            range.Add(sinks);
+            if (mResult.mHasBestGlide)
+                range.Add(0.0);
+            setupAxes("Vertical speed (m/s)", range);
             ImPlot::PlotLine("Sink", speeds.data(), sinks.data(), (int) speeds.size(), line);
             if (mResult.mHasBestGlide)
             {
@@ -272,7 +292,9 @@ void GlidePanel::DrawResults()
         }
         if (ImPlot::BeginPlot("Glide ratio", ImVec2(), ImPlotFlags_NoLegend))
         {
-            ImPlot::SetupAxes("Airspeed (m/s)", "L/D", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+            PlotRange range;
+            range.Add(ratios);
+            setupAxes("L/D", range);
             ImPlot::PlotLine("L/D", speeds.data(), ratios.data(), (int) speeds.size(), line);
             if (mResult.mHasBestGlide)
             {
@@ -285,7 +307,9 @@ void GlidePanel::DrawResults()
         {
             if (ImPlot::BeginPlot("Elevator to trim", ImVec2(), ImPlotFlags_NoLegend))
             {
-                ImPlot::SetupAxes("Airspeed (m/s)", "Elevator", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+                PlotRange range;
+                range.Add(elevators);
+                setupAxes("Elevator", range);
                 ImPlot::PlotLine("Elevator", speeds.data(), elevators.data(), (int) speeds.size(), line);
                 double zero = 0.0;
                 ImPlot::PlotInfLines("##zero", &zero, 1, ImPlotSpec(ImPlotProp_Flags,

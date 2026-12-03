@@ -13,16 +13,20 @@ struct ImGuiTextBuffer;
 struct ImVec2;
 
 //======================================================================================================================
-/// A part the view can move or rotate with a manipulator. The app fills it in, and the view says what happened to it.
+/// A part the view can move, rotate or scale with a manipulator. The app fills it in, and the view says what happened
+/// to it.
 struct GizmoTarget
 {
     bool      mCanMove = false;   ///< Whether the selected part has a position that can be changed
     bool      mCanRotate = false; ///< Whether it has a rotation that can be changed
+    bool      mCanScale = false;  ///< Whether it has a size (extents) that can be changed
     Transform mTM;                ///< Where the manipulator is, in world space. Updated while dragging.
     bool      mStarted = false;   ///< Set when a drag starts
     bool      mChanged = false;   ///< Set when mTM has been changed
     bool      mEnded = false;     ///< Set when a drag finishes
     Transform mStartTM;           ///< mTM before any change this frame
+    bool      mScaled = false;    ///< Set when mScale has been changed
+    Vector3   mScale = Vector3(1, 1, 1); ///< While scaling, the scale along the part's axes since the drag started
 };
 
 //======================================================================================================================
@@ -78,9 +82,10 @@ public:
     void WriteSettings(ImGuiTextBuffer& buffer) const;
 
 private:
-    enum Tool {TOOL_SELECT, TOOL_MOVE, TOOL_ROTATE, NUM_TOOLS};
+    enum Tool {TOOL_SELECT, TOOL_MOVE, TOOL_ROTATE, TOOL_SCALE, NUM_TOOLS};
 
-    void DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre, float aeroplaneSize, bool& rebuild);
+    void DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre, float aeroplaneSize, bool selected,
+                     const GizmoTarget& gizmo, bool& rebuild);
     void Render(int width, int height);
     void Navigate(bool imageHovered, float aeroplaneSize);
     void DrawGizmo(GizmoTarget& gizmo, const ImVec2& imageMin, int width, int height);

@@ -19,6 +19,7 @@ const ActionInfo ACTIONS[KeyBindings::NUM_ACTIONS] = {
     {"ToolSelect",  "Select tool",                           ImGuiKey_Q},
     {"ToolMove",    "Move tool",                             ImGuiKey_W},
     {"ToolRotate",  "Rotate tool",                           ImGuiKey_E},
+    {"ToolScale",   "Scale tool",                            ImGuiKey_R},
     {"CycleTool",   "Next tool",                             ImGuiKey_Space},
     {"ToggleSpace", "Switch between local and world axes",   ImGuiMod_Ctrl | ImGuiKey_GraveAccent},
     {"Focus",       "Focus on the selection",                ImGuiKey_F},
