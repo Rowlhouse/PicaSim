@@ -1,6 +1,7 @@
 #include "EditorApp.h"
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
+#include "AeroplaneGraphics.h"
 #include "Environment.h"
 #include "Parts.h"
 #include "PartTemplates.h"
@@ -17,6 +18,8 @@
 #include "ImGuizmo.h"
 #include "implot.h"
 #include "Theme.h"
+#include "Icons.h"
+#include "PartIcons.h"
 
 #include "tinyxml.h"
 #include "stb_image_write.h"
@@ -354,8 +357,7 @@ void EditorApp::InitImGui()
     float dpi = 96.0f;
     SDL_GetDisplayDPI(0, &dpi, nullptr, nullptr);
     mUiScale = std::min(std::max(dpi / 96.0f, 1.0f), 3.0f);
-    if (!io.Fonts->AddFontFromFileTTF("Fonts/FontRegular.ttf", 16.0f * mUiScale))
-        io.Fonts->AddFontDefault();
+    LoadFonts(mUiScale);
     ApplyTheme(mTheme, mUiScale);
 }
 
@@ -692,7 +694,7 @@ void EditorApp::DrawMenuBar()
 
     if (ImGui::BeginMenu("File"))
     {
-        if (ImGui::MenuItem("Open...", "Ctrl+O"))
+        if (ImGui::MenuItem(ICON_FOLDER_OPEN "  Open...", "Ctrl+O"))
             RequestAction(PENDING_OPEN);
         if (ImGui::BeginMenu("Open Recent", !mRecentFiles.empty()))
         {
@@ -723,7 +725,7 @@ void EditorApp::DrawMenuBar()
                 RequestAction(PENDING_OPEN, chosen);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Save", "Ctrl+S", false, mDocument.IsOpen()))
+        if (ImGui::MenuItem(ICON_SAVE "  Save", "Ctrl+S", false, mDocument.IsOpen()))
             SaveOrAskForName();
         if (ImGui::MenuItem("Save As...", nullptr, false, mDocument.IsOpen()))
             OpenSaveAs();
@@ -739,9 +741,9 @@ void EditorApp::DrawMenuBar()
 
     if (ImGui::BeginMenu("Edit"))
     {
-        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, mDocument.CanUndo()))
+        if (ImGui::MenuItem(ICON_UNDO "  Undo", "Ctrl+Z", false, mDocument.CanUndo()))
             mDocument.Undo();
-        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, mDocument.CanRedo()))
+        if (ImGui::MenuItem(ICON_REDO "  Redo", "Ctrl+Y", false, mDocument.CanRedo()))
             mDocument.Redo();
         ImGui::EndMenu();
     }
@@ -773,6 +775,14 @@ void EditorApp::DrawMenuBar()
         ImGui::MenuItem("Allow saving supplied aeroplanes", nullptr, &mAllowSavingSuppliedAeroplanes);
         ImGui::SetItemTooltip("Normally, saving a supplied aeroplane saves a copy as a user aeroplane instead.");
         ImGui::MenuItem("Keyboard and Mouse...", nullptr, &mShowKeyBindings);
+        bool smooth = mView.GetSmoothEdges();
+        if (ImGui::MenuItem("Smooth edges in the 3D view", nullptr, &smooth))
+        {
+            mView.SetSmoothEdges(smooth);
+            ImGui::MarkIniSettingsDirty();
+        }
+        ImGui::SetItemTooltip("Draws the 3D view at twice the size and shrinks it, which smooths jagged edges. Turn it "
+            "off if the view is slow.");
         if (ImGui::BeginMenu("Theme"))
         {
             for (int i = 0 ; i != NUM_THEMES ; ++i)
@@ -811,6 +821,40 @@ void EditorApp::DrawMenuBar()
 }
 
 //======================================================================================================================
+const char* EditorApp::GetIcon(int element) const
+{
+    const XmlText::Element& e = mDocument.GetAeroplane().GetElement(element);
+    const std::string& kind = e.mName;
+    if (kind == "Wing")
+        return ICON_PART_WING;
+    if (kind == "Fuselage")
+        return ICON_PART_FUSELAGE;
+    if (kind == "PropellerEngine")
+        return ICON_PART_PROPELLER;
+    if (kind == "JetEngine")
+        return ICON_PART_JET;
+    if (kind == "Wheel")
+        return ICON_PART_WHEEL;
+    if (kind == "Shape")
+        return ICON_PART_SHAPE;
+    if (kind == "CrashShape")
+        return ICON_PART_CRASH_SHAPE;
+    if (kind == "Gyro")
+        return ICON_PART_GYRO;
+    if (kind == "Accelerometer")
+        return ICON_PART_ACCELEROMETER;
+    if (kind == "Model")
+        return ICON_MODEL;
+    if (kind == "ControlSurface")
+        return ICON_PART_CONTROL_SURFACE;
+    if (kind == "AirFlow")
+        return ICON_SOUND;
+    if (kind == "Dynamics")
+        return ICON_SETTINGS;
+    return ICON_FOLDER;
+}
+
+//======================================================================================================================
 std::string EditorApp::GetLabel(int element) const
 {
     const XmlText::Element& e = mDocument.GetAeroplane().GetElement(element);
@@ -835,7 +879,7 @@ void EditorApp::DrawOutline()
     if (!mShowOutline)
         return;
     SetDefaultWindowSize();
-    if (ImGui::Begin(OUTLINE_WINDOW, &mShowOutline))
+    if (ImGui::Begin(OUTLINE_WINDOW, &mShowOutline, ImGuiWindowFlags_HorizontalScrollbar))
     {
         if (!mDocument.IsOpen())
         {
@@ -865,7 +909,7 @@ void EditorApp::DrawOutlineNode(int element)
 
     // The ID is the element's position among its siblings, so the tree stays open across edits
     ImGui::PushID(element);
-    bool open = ImGui::TreeNodeEx("##node", flags, "%s", GetLabel(element).c_str());
+    bool open = ImGui::TreeNodeEx("##node", flags, "%s  %s", GetIcon(element), GetLabel(element).c_str());
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
         mSelected = element;
     if (ImGui::BeginPopupContextItem())
@@ -1033,18 +1077,52 @@ void EditorApp::DrawDetails()
     const XmlText::Element element = xml.GetElement(mSelected);
     const ElementHelp* elementHelp = mHelp.GetElement(element.mName);
 
-    ImGui::TextUnformatted(GetLabel(mSelected).c_str());
+    PushBoldFont();
+    ImGui::Text("%s  %s", GetIcon(mSelected), GetLabel(mSelected).c_str());
+    PopBoldFont();
     if (elementHelp)
         ImGui::TextDisabled("%s", elementHelp->mPath.c_str());
     ImGui::Spacing();
 
-    const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
-        ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
-    if (ImGui::BeginTable("settings", 4, tableFlags))
+    // The setting names and units get the room they need (within reason), and the values the rest
+    const std::string* copyName = element.GetAttribute("copy");
+    int copySource = -1;
+    if (copyName && !copyName->empty())
     {
-        ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-        ImGui::TableSetupColumn("Units", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        for (int i = 0 ; i != xml.GetNumElements() && copySource < 0 ; ++i)
+        {
+            const std::string* name = xml.GetElement(i).GetAttribute("name");
+            if (i != mSelected && xml.GetElement(i).mName == element.mName && name && *name == *copyName)
+                copySource = i;
+        }
+    }
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float nameWidth = ImGui::CalcTextSize("Setting").x;
+    float unitsWidth = ImGui::CalcTextSize("Units").x;
+    for (int e : {mSelected, copySource})
+    {
+        if (e < 0)
+            continue;
+        for (const XmlText::Attribute& attribute : xml.GetElement(e).mAttributes)
+        {
+            // The names line up across both tables, but only this element's own settings show their units
+            nameWidth = std::max(nameWidth, ImGui::CalcTextSize(attribute.mName.c_str()).x);
+            const SettingHelp* help = elementHelp ? elementHelp->GetSetting(attribute.mName) : nullptr;
+            if (help && e == mSelected)
+                unitsWidth = std::max(unitsWidth, ImGui::CalcTextSize(help->mUnits.c_str()).x);
+        }
+    }
+    const float available = ImGui::GetContentRegionAvail().x;
+    nameWidth = std::min(nameWidth + style.CellPadding.x * 2.0f, available * 0.4f);
+    unitsWidth = std::min(unitsWidth + style.CellPadding.x * 2.0f, available * 0.2f);
+
+    const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+        ImGuiTableFlags_SizingFixedFit;
+    if (ImGui::BeginTable("details", 4, tableFlags))
+    {
+        ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthFixed, nameWidth);
+        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Units", ImGuiTableColumnFlags_WidthFixed, unitsWidth);
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
         ImGui::TableHeadersRow();
 
@@ -1130,12 +1208,12 @@ void EditorApp::DrawDetails()
         bool mirrored = element.mName == "Wing" && element.GetAttribute("mirror") &&
             (*element.GetAttribute("mirror") == "1" || *element.GetAttribute("mirror") == "true");
         ImGui::Spacing();
-        ImGui::SeparatorText(("From " + *copy + (mirrored ? ", mirrored" : "")).c_str());
+        Heading(("From " + *copy + (mirrored ? ", mirrored" : "")).c_str());
         const XmlText::Element sourceElement = xml.GetElement(source);
-        if (ImGui::BeginTable("inherited", 3, tableFlags))
+        if (ImGui::BeginTable("inheritedDetails", 3, tableFlags))
         {
-            ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+            ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthFixed, nameWidth);
+            ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
             std::string toOverride;
             for (size_t i = 0 ; i != sourceElement.mAttributes.size() ; ++i)
@@ -1213,7 +1291,7 @@ void EditorApp::DrawDetails()
                 {
                     group = setting.mGroup;
                     if (!group.empty())
-                        ImGui::SeparatorText(group.c_str());
+                        Heading(group.c_str());
                 }
                 if (ImGui::Selectable(setting.mAttribute.c_str()))
                 {
@@ -1302,6 +1380,19 @@ void EditorApp::DrawView()
             int clicked = -2;
             GizmoTarget gizmo;
             PrepareGizmo(gizmo);
+            // The box with the same mass and inertia, along the principal axes at the centre of mass
+            const AeroplanePhysics& physics = *mAeroplane->GetPhysics();
+            const float mass = physics.GetMass();
+            const Vector3 inertia = physics.GetInertiaLocal();
+            if (mass > 0.0f)
+            {
+                Vector3 half(sqrtf(std::max(1.5f * (inertia.y + inertia.z - inertia.x) / mass, 0.0f)),
+                    sqrtf(std::max(1.5f * (inertia.x + inertia.z - inertia.y) / mass, 0.0f)),
+                    sqrtf(std::max(1.5f * (inertia.x + inertia.y - inertia.z) / mass, 0.0f)));
+                mView.SetInertiaBox(physics.GetCoMTransform(), half);
+            }
+            // Nothing of the aeroplane is drawn (not even its shadow) if neither the model nor the parts are shown
+            mAeroplane->GetGraphics()->SetVisible(mView.GetShowsAeroplane());
             std::vector<std::string> models = GetModelNames();
             mView.SetModels(models, models.empty() ? 0 :
                 mAeroplane->GetAeroplaneSettings().mColourScheme % (int) models.size());

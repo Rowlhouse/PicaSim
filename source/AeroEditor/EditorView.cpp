@@ -1,6 +1,7 @@
 #include "EditorView.h"
 #include "EditorHost.h"
 #include "KeyBindings.h"
+#include "Icons.h"
 
 #include "FrameBufferObject.h"
 
@@ -11,6 +12,25 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+
+namespace
+{
+//======================================================================================================================
+/// A button that shows whether it's on, for tools and view options
+bool ToggleButton(const char* label, bool on)
+{
+    if (on)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_Header));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+    }
+    bool pressed = ImGui::Button(label);
+    if (on)
+        ImGui::PopStyleColor(3);
+    return pressed;
+}
+}
 
 //======================================================================================================================
 EditorView::EditorView(EditorHost& host, KeyBindings& keys)
@@ -37,6 +57,10 @@ bool EditorView::ReadSetting(const char* line)
         mShowCoM = value != 0;
     else if (sscanf(line, "ShowShadow=%d", &value) == 1)
         mShowShadow = value != 0;
+    else if (sscanf(line, "ShowInertiaBox=%d", &value) == 1)
+        mShowInertiaBox = value != 0;
+    else if (sscanf(line, "SmoothEdges=%d", &value) == 1)
+        mSmoothEdges = value != 0;
     else if (sscanf(line, "LocalAxes=%d", &value) == 1)
         mLocalAxes = value != 0;
     else
@@ -51,6 +75,8 @@ void EditorView::ResetSettings()
     mShowParts = false;
     mShowCoM = true;
     mShowShadow = true;
+    mShowInertiaBox = false;
+    mSmoothEdges = true;
     mLocalAxes = true;
 }
 
@@ -61,6 +87,8 @@ void EditorView::WriteSettings(ImGuiTextBuffer& buffer) const
     buffer.appendf("ShowParts=%d\n", mShowParts ? 1 : 0);
     buffer.appendf("ShowCentreOfMass=%d\n", mShowCoM ? 1 : 0);
     buffer.appendf("ShowShadow=%d\n", mShowShadow ? 1 : 0);
+    buffer.appendf("ShowInertiaBox=%d\n", mShowInertiaBox ? 1 : 0);
+    buffer.appendf("SmoothEdges=%d\n", mSmoothEdges ? 1 : 0);
     buffer.appendf("LocalAxes=%d\n", mLocalAxes ? 1 : 0);
 }
 
@@ -96,31 +124,39 @@ void EditorView::Focus(const Vector3& centre, float size, bool resetDirection)
 //======================================================================================================================
 void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre, float aeroplaneSize, bool& rebuild)
 {
-    // Put the next widget on the same line if it fits, or start a new line
-    auto sameLineIfFits = [](const char* label, bool hasBox)
+    // Put the next widget on the same line if it fits, or start a new line. extraGap leaves a little more space, to
+    // separate groups.
+    auto sameLineIfFits = [](const char* label, float extraGap = 0.0f)
     {
         const ImGuiStyle& style = ImGui::GetStyle();
-        float width = ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f +
-            (hasBox ? ImGui::GetFrameHeight() + style.ItemInnerSpacing.x : 0.0f);
-        float end = ImGui::GetItemRectMax().x + style.ItemSpacing.x + width;
+        float width = ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f;
+        float end = ImGui::GetItemRectMax().x + style.ItemSpacing.x + extraGap + width;
         if (end <= ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x)
-            ImGui::SameLine();
+            ImGui::SameLine(0.0f, style.ItemSpacing.x + extraGap);
     };
+    const float groupGap = ImGui::GetFontSize() * 0.75f;
     char tooltip[256];
     int tool = (int) mTool;
-    ImGui::RadioButton("Select", &tool, TOOL_SELECT);
+
+    // The tools, as a group of buttons with the current one lit
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, ImGui::GetStyle().ItemSpacing.y));
+    if (ToggleButton(ICON_SELECT " Select", tool == TOOL_SELECT))
+        tool = TOOL_SELECT;
     snprintf(tooltip, sizeof(tooltip), "Click on a part to select it (%s)", mKeys.GetKeysText(KeyBindings::TOOL_SELECT));
     ImGui::SetItemTooltip("%s", tooltip);
-    sameLineIfFits("Move", true);
-    ImGui::RadioButton("Move", &tool, TOOL_MOVE);
+    ImGui::SameLine();
+    if (ToggleButton(ICON_MOVE " Move", tool == TOOL_MOVE))
+        tool = TOOL_MOVE;
     snprintf(tooltip, sizeof(tooltip), "Drag the arrows to move the selected part. Hold Ctrl for 5 mm steps (%s)",
         mKeys.GetKeysText(KeyBindings::TOOL_MOVE));
     ImGui::SetItemTooltip("%s", tooltip);
-    sameLineIfFits("Rotate", true);
-    ImGui::RadioButton("Rotate", &tool, TOOL_ROTATE);
+    ImGui::SameLine();
+    if (ToggleButton(ICON_ROTATE " Rotate", tool == TOOL_ROTATE))
+        tool = TOOL_ROTATE;
     snprintf(tooltip, sizeof(tooltip), "Drag the rings to rotate the selected part. Hold Ctrl for 1 degree steps (%s)",
         mKeys.GetKeysText(KeyBindings::TOOL_ROTATE));
     ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::PopStyleVar();
 
     // Tool keys, unless the right button is held for moving the camera
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right) && !mUsingGizmo)
@@ -138,14 +174,17 @@ void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre,
     }
     mTool = (Tool) tool;
 
-    sameLineIfFits("World", false);
-    if (ImGui::Button(mLocalAxes ? "Local" : "World"))
+    sameLineIfFits(ICON_WORLD " World");
+    if (ImGui::Button(mLocalAxes ? ICON_LOCAL " Local" : ICON_WORLD " World"))
         mLocalAxes = !mLocalAxes;
     snprintf(tooltip, sizeof(tooltip), "Whether the manipulator follows the part's own axes or the aeroplane's (%s)",
         mKeys.GetKeysText(KeyBindings::TOGGLE_SPACE));
     ImGui::SetItemTooltip("%s", tooltip);
-    sameLineIfFits("Model", true);
-    ImGui::Checkbox("Model", &mShowModel);
+    // What's shown, as buttons that stay lit while they're on
+    sameLineIfFits(ICON_MODEL " Model", groupGap);
+    if (ToggleButton(ICON_MODEL " Model", mShowModel))
+        mShowModel = !mShowModel;
+    ImGui::SetItemTooltip("Shows the aeroplane's 3D model");
     if (mModelNames.size() > 1)
     {
         // A choice of the aeroplane's models (its colour schemes)
@@ -170,19 +209,34 @@ void EditorView::DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre,
         ImGui::SetItemTooltip("Which of the aeroplane's models to show, like the colour scheme in PicaSim. This "
             "doesn't change the files.");
     }
-    sameLineIfFits("Physics parts", true);
-    ImGui::Checkbox("Physics parts", &mShowParts);
-    sameLineIfFits("Centre of mass", true);
-    ImGui::Checkbox("Centre of mass", &mShowCoM);
-    sameLineIfFits("Shadow", true);
-    ImGui::Checkbox("Shadow", &mShowShadow);
-    sameLineIfFits("Smoke", true);
-    if (ImGui::Checkbox("Smoke", &mShowSmoke))
+    sameLineIfFits(ICON_PARTS " Physics parts");
+    if (ToggleButton(ICON_PARTS " Physics parts", mShowParts))
+        mShowParts = !mShowParts;
+    ImGui::SetItemTooltip("Shows the parts the physics uses: wings, fuselages, shapes, wheels and engines");
+    sameLineIfFits(ICON_CENTRE_OF_MASS " Centre of mass");
+    if (ToggleButton(ICON_CENTRE_OF_MASS " Centre of mass", mShowCoM))
+        mShowCoM = !mShowCoM;
+    ImGui::SetItemTooltip("Marks the centre of mass");
+    sameLineIfFits(ICON_MASS_BOX " Inertia box");
+    if (ToggleButton(ICON_MASS_BOX " Inertia box", mShowInertiaBox))
+        mShowInertiaBox = !mShowInertiaBox;
+    ImGui::SetItemTooltip("Shows a solid box with the same mass and moments of inertia as the aeroplane, around its "
+        "centre of mass and along its principal axes (the Summary panel's equivalent box)");
+    sameLineIfFits(ICON_SHADOW " Shadow");
+    if (ToggleButton(ICON_SHADOW " Shadow", mShowShadow))
+        mShowShadow = !mShowShadow;
+    ImGui::SetItemTooltip("Shows the aeroplane's shadow on the ground");
+    sameLineIfFits(ICON_SMOKE " Smoke");
+    if (ToggleButton(ICON_SMOKE " Smoke", mShowSmoke))
+    {
+        mShowSmoke = !mShowSmoke;
         rebuild = true;
+    }
     ImGui::SetItemTooltip("Shows the aeroplane's smoke, with the air blowing past at %.0f m/s", airflowSpeed);
-    sameLineIfFits("Reset view", false);
-    if (ImGui::Button("Reset view"))
+    sameLineIfFits(ICON_RESET_VIEW " Reset view", groupGap);
+    if (ImGui::Button(ICON_RESET_VIEW " Reset view"))
         Focus(aeroplaneCentre, aeroplaneSize, true);
+    ImGui::SetItemTooltip("Looks at the whole aeroplane from the front left");
 }
 
 //======================================================================================================================
@@ -222,6 +276,14 @@ bool EditorView::Draw(const Vector3& aeroplaneCentre, float aeroplaneSize, float
 
     if (selectedElement >= 0)
         DrawPartOutlines(parts, selectedElement, Vector3(1.0f, 0.8f, 0.0f));
+    if (mShowInertiaBox && mInertiaBoxHalfSize.GetLengthSquared() > 0.0f)
+    {
+        PartBox box;
+        box.mElement = -1;
+        box.mTM = mInertiaBoxTM;
+        box.mHalfSize = mInertiaBoxHalfSize;
+        DrawPartOutlines(std::vector<PartBox>(1, box), -1, Vector3(0.75f, 0.3f, 0.95f));
+    }
 
     ImVec2 size = ImGui::GetContentRegionAvail();
     int width = std::max((int) size.x, 16);
@@ -463,11 +525,17 @@ void EditorView::GetRay(float x, float y, Vector3& start, Vector3& direction) co
 //======================================================================================================================
 void EditorView::Render(int width, int height)
 {
-    if (!mFrameBuffer || width != mWidth || height != mHeight)
+    // With smooth edges, the picture is drawn at twice the size, and averaging each 2x2 block when it's shown
+    // smooths the edges. mWidth and mHeight stay the size it's shown at.
+    const int scale = mSmoothEdges ? 2 : 1;
+    const int renderWidth = width * scale;
+    const int renderHeight = height * scale;
+    if (!mFrameBuffer || width != mWidth || height != mHeight || renderWidth != mRenderWidth)
     {
-        mFrameBuffer = std::make_unique<FrameBufferObject>(width, height, GL_RGBA, GL_UNSIGNED_BYTE);
+        mFrameBuffer = std::make_unique<FrameBufferObject>(renderWidth, renderHeight, GL_RGBA, GL_UNSIGNED_BYTE);
         mWidth = width;
         mHeight = height;
+        mRenderWidth = renderWidth;
     }
 
     Options& options = mHost.GetSettings().mOptions;
@@ -484,8 +552,8 @@ void EditorView::Render(int width, int height)
 
     // The renderer draws to the "screen", which is this texture
     FrameworkSettings& fs = options.mFrameworkSettings;
-    fs.mScreenWidth = width;
-    fs.mScreenHeight = height;
+    fs.mScreenWidth = renderWidth;
+    fs.mScreenHeight = renderHeight;
 
     Camera* camera = mHost.GetViewport()->GetCamera();
     camera->SetPosition(GetCameraPosition());
@@ -494,8 +562,11 @@ void EditorView::Render(int width, int height)
     camera->SetVerticalFOV(DegreesToRadians(40.0f));
 
     mFrameBuffer->Bind();
-    glViewport(0, 0, width, height);
+    glViewport(0, 0, renderWidth, renderHeight);
+    // Thicker lines, so outlines don't fade when the picture is shrunk
+    glLineWidth((float) scale);
     RenderManager::GetInstance().RenderWithoutSwap();
+    glLineWidth(1.0f);
     // Some of the drawing (such as shadows) leaves the alpha below 1, which would let the panel show through when
     // the picture is drawn, so make it opaque
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);

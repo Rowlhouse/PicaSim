@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "KeyBindings.h"
 
 #include "imgui_internal.h"
@@ -188,7 +189,7 @@ void KeyBindings::DrawWindow(bool* open)
         ImGui::EndTable();
     }
 
-    ImGui::SeparatorText("Mouse in the 3D view");
+    Heading("Mouse in the 3D view");
     ImGui::Checkbox("Left drag orbits the aeroplane", &mLeftDragOrbits);
     ImGui::TextDisabled("Otherwise it moves and turns the camera, as in Unreal.");
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12);

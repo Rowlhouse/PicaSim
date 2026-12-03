@@ -516,6 +516,11 @@ if(PICASIM_BUILD_AEROEDITOR AND NOT ANDROID AND NOT IOS)
     target_include_directories(AeroEditor PRIVATE ${CMAKE_SOURCE_DIR}/source/AeroEditor ${IMGUIZMO_DIR} ${IMPLOT_DIR})
     target_link_libraries(AeroEditor PRIVATE PicaSimCore OpenGL::GL)
     set_target_properties(AeroEditor PROPERTIES WIN32_EXECUTABLE FALSE)
+    # Fonts that only the editor uses, kept out of data/ (which goes into the mobile apps), next to the program
+    add_custom_command(TARGET AeroEditor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources/AeroEditor
+            $<TARGET_FILE_DIR:AeroEditor>/AeroEditorResources
+        COMMENT "Copying AeroEditor's resources")
 endif()
 
 # --------------------------------------------------------------------------

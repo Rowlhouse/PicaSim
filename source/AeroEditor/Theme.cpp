@@ -1,10 +1,66 @@
 #include "Theme.h"
 
 #include "implot.h"
+#include "Icons.h"
+#include "PartIcons.h"
+
+#include "../Platform/Platform.h"
+
+#include <cstdio>
+#include <string>
 
 namespace
 {
 ThemeColours gColours;
+ImFont* gBoldFont = nullptr;
+float   gBoldScale = 0.0f;   ///< Makes the semibold letters as tall as the regular ones, once measured
+
+//======================================================================================================================
+/// One of the editor's own files: next to the program when it's built or installed, or in the source tree when run
+/// from the data directory
+std::string FindEditorResource(const char* name)
+{
+    std::string beside = FileSystem::JoinPath(FileSystem::JoinPath(FileSystem::GetBasePath(), "AeroEditorResources"),
+        name);
+    if (FileSystem::Exists(beside))
+        return beside;
+    std::string source = std::string("../resources/AeroEditor/") + name;
+    if (FileSystem::Exists(source))
+        return source;
+    return "";
+}
+
+//======================================================================================================================
+/// Keeps a measured ratio sensible, in case the measurement goes wrong
+float ClampRatio(float ratio)
+{
+    return ratio < 0.8f ? 0.8f : (ratio > 1.5f ? 1.5f : ratio);
+}
+
+//======================================================================================================================
+/// Adds one icon font to the font just added
+void MergeIconFont(const char* name, const ImWchar* ranges, float size)
+{
+    std::string icons = FindEditorResource(name);
+    if (icons.empty())
+        return;
+    ImFontConfig config;
+    config.MergeMode = true;
+    // Square, and a little lower, so they sit in line with the text
+    config.GlyphMinAdvanceX = size;
+    config.GlyphOffset = ImVec2(0.0f, size * 0.12f);
+    ImGui::GetIO().Fonts->AddFontFromFileTTF(icons.c_str(), size * 0.95f, &config, ranges);
+}
+
+//======================================================================================================================
+/// Adds the icons to the font just added: Lucide's, and our own for the parts of an aeroplane
+void MergeIcons(float size)
+{
+    static const ImWchar lucide[] = {ICON_FIRST_CODEPOINT, ICON_LAST_CODEPOINT, 0};
+    MergeIconFont("Icons.ttf", lucide, size);
+    static const ImWchar parts[] = {PART_ICON_FIRST_CODEPOINT, PART_ICON_LAST_CODEPOINT, 0};
+    MergeIconFont("PartIcons.ttf", parts, size);
+}
 
 //======================================================================================================================
 ImVec4 Mix(const ImVec4& a, const ImVec4& b, float f)
@@ -170,6 +226,63 @@ void SetPlotStyle(const Palette* p)
     c[ImPlotCol_Selection] = p->mAccentBright;
     c[ImPlotCol_Crosshairs] = p->mTextDim;
 }
+}
+
+//======================================================================================================================
+void LoadFonts(float scale)
+{
+    ImFontAtlas* fonts = ImGui::GetIO().Fonts;
+    const float size = 16.0f * scale;
+    if (fonts->AddFontFromFileTTF("Fonts/FontRegular.ttf", size))
+        MergeIcons(size);
+    else
+        fonts->AddFontDefault();
+
+    std::string bold = FindEditorResource("FontSemibold.ttf");
+    gBoldFont = bold.empty() ? nullptr : fonts->AddFontFromFileTTF(bold.c_str(), size);
+    if (gBoldFont)
+        MergeIcons(size);
+}
+
+//======================================================================================================================
+ImFont* GetBoldFont()
+{
+    return gBoldFont;
+}
+
+//======================================================================================================================
+void PushBoldFont()
+{
+    // The size given explicitly, as the font's own would be used otherwise
+    if (!gBoldFont)
+        return;
+    // Source Sans 3 has different vertical metrics from the Source Sans Pro of FontRegular.ttf, so the same size
+    // gives smaller letters. Measure the height of a capital H in each, once, and make up the difference.
+    const float size = ImGui::GetFontSize();
+    if (gBoldScale <= 0.0f)
+    {
+        ImFontGlyph* regular = ImGui::GetFont()->GetFontBaked(size)->FindGlyph('H');
+        ImFontGlyph* bold = gBoldFont->GetFontBaked(size)->FindGlyph('H');
+        float regularHeight = regular ? regular->Y1 - regular->Y0 : 0.0f;
+        float boldHeight = bold ? bold->Y1 - bold->Y0 : 0.0f;
+        gBoldScale = regularHeight > 0.0f && boldHeight > 0.0f ? ClampRatio(regularHeight / boldHeight) : 1.0f;
+    }
+    ImGui::PushFont(gBoldFont, size * gBoldScale);
+}
+
+//======================================================================================================================
+void PopBoldFont()
+{
+    if (gBoldFont)
+        ImGui::PopFont();
+}
+
+//======================================================================================================================
+void Heading(const char* text)
+{
+    PushBoldFont();
+    ImGui::SeparatorText(text);
+    PopBoldFont();
 }
 
 //======================================================================================================================

@@ -4,6 +4,7 @@
 #include "Placement.h"
 #include "SummaryPanel.h"
 #include "Theme.h"
+#include "Icons.h"
 
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
@@ -155,7 +156,7 @@ bool TrimPanel::Draw(AeroDocument& document, Aeroplane* aeroplane, const Summary
 
     // What to change
     int method = (int) mMethod;
-    ImGui::SeparatorText("Change");
+    Heading("Change");
     bool changed = ImGui::RadioButton("Ballast mass", &method, TRIM_BALLAST_MASS);
     ImGui::SetItemTooltip("Changes how heavy the ballast is, where it is. More weight at the nose trims faster.");
     ImGui::SameLine();
@@ -237,7 +238,7 @@ bool TrimPanel::Draw(AeroDocument& document, Aeroplane* aeroplane, const Summary
     // Find it
     ImGui::Spacing();
     bool rebuilt = false;
-    if (ImGui::Button("Find the trim") || find)
+    if (ImGui::Button(ICON_RUN " Find the trim") || find)
     {
         SummaryPanel::Layout layout = summary.GetLayout(*aeroplane);
         TrimRequest request;
@@ -277,7 +278,7 @@ bool TrimPanel::Draw(AeroDocument& document, Aeroplane* aeroplane, const Summary
 //======================================================================================================================
 void TrimPanel::DrawSolution(AeroDocument& document, const Aeroplane& aeroplane, const SummaryPanel& summary)
 {
-    ImGui::SeparatorText("Result");
+    Heading("Result");
     if (!mSolution.mFound)
     {
         ImGui::PushStyleColor(ImGuiCol_Text, GetThemeColours().mWarning);

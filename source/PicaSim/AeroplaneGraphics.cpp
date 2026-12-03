@@ -683,6 +683,9 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
     if (renderLevel != RENDER_LEVEL_TERRAIN_SHADOW)
         RenderDebug(viewport, renderLevel);
 
+    if (!mVisible)
+        return;
+
     if (
         SimHost::Get().GetMode() == SimHost::MODE_AEROPLANE &&
         viewport->GetCamera()->GetCameraTransform() == mAeroplane

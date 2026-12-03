@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "ControlsPanel.h"
 #include "EditorHost.h"
 #include "Placement.h"
@@ -196,7 +197,7 @@ int ControlsPanel::Draw(EditorController& controller, const XmlText& xml)
     for (int channel = 0 ; channel != NUM_CHANNELS ; ++channel)
     {
         ImGui::PushID(channel);
-        ImGui::SeparatorText(GetChannelName(channel));
+        Heading(GetChannelName(channel));
 
         // The slider, a box to type the value in, and a button to centre it
         Controller::Channel c = (Controller::Channel) channel;

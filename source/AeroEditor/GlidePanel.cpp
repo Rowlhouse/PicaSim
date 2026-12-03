@@ -2,6 +2,7 @@
 #include "EditorHost.h"
 #include "SummaryPanel.h"
 #include "Theme.h"
+#include "Icons.h"
 
 #include "Aeroplane.h"
 
@@ -100,7 +101,7 @@ bool GlidePanel::Draw(Aeroplane* aeroplane, const SummaryPanel& summary, int cha
     ImGui::SetItemTooltip("Moves the elevator (channel 1) at each speed so the aeroplane is trimmed there, which is "
         "how it really glides. The other controls, such as flaps, stay as they are in the Controls panel. Otherwise "
         "the elevator stays as it is too.");
-    if (ImGui::Button("Run"))
+    if (ImGui::Button(ICON_RUN " Run"))
         run = true;
     if (mHasResult)
         ImGui::SetItemTooltip("Works out the polar now. The last one took %.0f ms%s.", mResult.mMilliseconds,

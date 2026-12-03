@@ -137,6 +137,8 @@ private:
     /// The kinds of element that can go inside an element with this name, from the reference
     std::vector<std::string> GetChildTypes(const std::string& parentName) const;
     std::string GetLabel(int element) const;
+    /// The icon for an element, by its kind: folders for sections, and a picture for each kind of part
+    const char* GetIcon(int element) const;
     std::string MakeUniqueName(const std::string& elementName, const std::string& base) const;
 
     EditorHost&  mHost;

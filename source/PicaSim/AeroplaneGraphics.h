@@ -22,7 +22,13 @@ public:
 
     float GetRenderBoundingRadius() const OVERRIDE;
 
+    /// When hidden, the aeroplane and its shadow aren't drawn, but debug drawing (such as the centre of mass) still is
+    void SetVisible(bool visible) {mVisible = visible;}
+    bool GetShadowVisible() const OVERRIDE {return mVisible;}
+
 private:
+    bool mVisible = true;
+
     struct Box
     {
         void SetWingColours();

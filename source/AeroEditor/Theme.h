@@ -17,6 +17,21 @@ enum EditorTheme
 
 const char* GetThemeName(EditorTheme theme);
 
+/// Loads the editor's fonts: PicaSim's regular font, and a semibold one for headings, both with the icons (Icons.h)
+/// merged in. scale is the size multiplier for the screen's DPI.
+void LoadFonts(float scale);
+
+/// The semibold font, or null if it couldn't be loaded
+ImFont* GetBoldFont();
+
+/// Draws in the semibold font, at the same size as the text around it, until PopBoldFont. Does nothing if it
+/// couldn't be loaded.
+void PushBoldFont();
+void PopBoldFont();
+
+/// A section heading: SeparatorText in the semibold font
+void Heading(const char* text);
+
 /// Sets the style for the theme. scale is the size multiplier for the screen's DPI.
 void ApplyTheme(EditorTheme theme, float scale);
 

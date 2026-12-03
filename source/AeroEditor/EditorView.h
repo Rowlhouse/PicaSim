@@ -51,6 +51,17 @@ public:
     /// The model chosen in the toolbar, or -1 to use the one the settings file gives
     int GetChosenModel() const {return mChosenModel;}
     void ResetChosenModel() {mChosenModel = -1;}
+
+    /// Whether the aeroplane is drawn at all: as its model, its physics parts, or both
+    bool GetShowsAeroplane() const {return mShowModel || mShowParts;}
+
+    /// The box with the same mass and moments of inertia as the aeroplane: where its middle is, along the principal
+    /// axes, and half its size. It's drawn if that's turned on.
+    void SetInertiaBox(const Transform& tm, const Vector3& halfSize) {mInertiaBoxTM = tm; mInertiaBoxHalfSize = halfSize;}
+
+    /// Drawing the view at twice the size and shrinking it, which smooths the edges
+    bool GetSmoothEdges() const {return mSmoothEdges;}
+    void SetSmoothEdges(bool smooth) {mSmoothEdges = smooth;}
     /// Looks at the pivot from this direction (in degrees), keeping the distance
     void SetViewAngles(float yaw, float pitch) {mYaw = yaw; mPitch = pitch;}
 
@@ -82,6 +93,7 @@ private:
     std::unique_ptr<FrameBufferObject> mFrameBuffer;
     int   mWidth;
     int   mHeight;
+    int   mRenderWidth = 0;   ///< The size it's drawn at, which can be bigger than it's shown
 
     /// The camera looks at the pivot, from mDistance away. Orbiting and zooming are about the pivot.
     Vector3 mPivot;
@@ -96,6 +108,10 @@ private:
     bool mShowCoM;
     bool mShowSmoke;
     bool mShowShadow;
+    bool mShowInertiaBox = false;
+    Transform mInertiaBoxTM;
+    Vector3 mInertiaBoxHalfSize = Vector3(0, 0, 0);
+    bool mSmoothEdges = true;
     Tool mTool;
     bool mLocalAxes;
     std::vector<std::string> mModelNames;

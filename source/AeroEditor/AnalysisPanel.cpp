@@ -2,6 +2,7 @@
 #include "EditorHost.h"
 #include "SummaryPanel.h"
 #include "Theme.h"
+#include "Icons.h"
 
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
@@ -209,7 +210,7 @@ bool AnalysisPanel::Draw(Aeroplane* aeroplane, const SummaryPanel& summary, int 
         run = true;
         mReferenceStale = true;
     }
-    if (ImGui::Button("Run"))
+    if (ImGui::Button(ICON_RUN " Run"))
     {
         run = true;
         mReferenceStale = true;

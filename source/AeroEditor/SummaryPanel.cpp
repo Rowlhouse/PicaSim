@@ -1,3 +1,4 @@
+#include "Theme.h"
 #include "SummaryPanel.h"
 
 #include "Aeroplane.h"
@@ -178,9 +179,21 @@ void SummaryPanel::Draw(const Aeroplane* aeroplane)
     const float finX = layout.mFinX;
 
     const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp;
-    ImGui::SeparatorText("Mass");
-    if (ImGui::BeginTable("mass", 2, flags))
+    Heading("Mass");
+    // Labels in a column wide enough for the longest of them, so none are cut off
+    float labelWidth = 0.0f;
+    for (const char* label : {"Mass", "Centre of mass", "Inertia", "Equivalent box", "Size", "Area", "Span",
+        "Mean chord", "Aspect ratio", "Wing loading", "Tail volume", "Fin volume"})
+        labelWidth = std::max(labelWidth, ImGui::CalcTextSize(label).x);
+    labelWidth += ImGui::GetStyle().CellPadding.x * 2.0f + ImGui::GetFontSize() * 0.5f;
+    auto setupColumns = [labelWidth]()
     {
+        ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
+        ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
+    };
+    if (ImGui::BeginTable("massSummary", 2, flags))
+    {
+        setupColumns();
         Row("Mass", "%.3f kg", mass);
         Row("Centre of mass", "%s", DescribeCentreOfMass(com).c_str());
         Row("Inertia", "%.4f  %.4f  %.4f kg m\xc2\xb2", inertia.x, inertia.y, inertia.z);
@@ -202,13 +215,14 @@ void SummaryPanel::Draw(const Aeroplane* aeroplane)
         ImGui::EndTable();
     }
 
-    ImGui::SeparatorText("Main wing");
+    Heading("Main wing");
     if (!anyWing)
     {
         ImGui::TextDisabled("Tick the surfaces that make up the main wing, below");
     }
-    else if (ImGui::BeginTable("wing", 2, flags))
+    else if (ImGui::BeginTable("wingSummary", 2, flags))
     {
+        setupColumns();
         float meanChord = span > 0.0f ? wingArea / span : 0.0f;
         Row("Area", "%.4f m\xc2\xb2 (%.1f dm\xc2\xb2)", wingArea, wingArea * 100.0f);
         Row("Span", "%.3f m", span);
@@ -232,13 +246,16 @@ void SummaryPanel::Draw(const Aeroplane* aeroplane)
         ImGui::EndTable();
     }
 
-    ImGui::SeparatorText("Surfaces");
-    if (ImGui::BeginTable("surfaces", 4, flags | ImGuiTableFlags_BordersInnerV))
+    Heading("Surfaces");
+    if (ImGui::BeginTable("surfaceSummary", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+        ImGuiTableFlags_SizingFixedFit))
     {
+        const float padding = ImGui::GetStyle().CellPadding.x * 2.0f;
         ImGui::TableSetupColumn("Main wing", ImGuiTableColumnFlags_WidthFixed);
-        ImGui::TableSetupColumn("Name");
-        ImGui::TableSetupColumn("Area (m\xc2\xb2)");
-        ImGui::TableSetupColumn("Facing");
+        ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Area (m\xc2\xb2)", ImGuiTableColumnFlags_WidthFixed,
+            ImGui::CalcTextSize("Area (m\xc2\xb2)").x + padding);
+        ImGui::TableSetupColumn("Facing", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("sideways").x + padding);
         ImGui::TableHeadersRow();
         for (size_t i = 0 ; i != surfaces.size() ; ++i)
         {
