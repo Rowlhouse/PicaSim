@@ -80,7 +80,8 @@ jobs:
 
   merge-universal:
     needs: build-macos
-    runs-on: macos-latest
+    # Only copies, lipo and hdiutil, so any Mac will do. Intel runners are easier to get than arm64 ones.
+    runs-on: macos-15-intel
     
     steps:
       - uses: actions/checkout@v5
