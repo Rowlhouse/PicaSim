@@ -583,6 +583,15 @@ void AeroplanePhysics::Terminate()
 }
 
 //======================================================================================================================
+void AeroplanePhysics::UpdatePartsAfterMoving()
+{
+    for (Engines::iterator it = mEngines.begin() ; it != mEngines.end() ; ++it)
+        (*it)->UpdatePostPhysics(0.0f);
+    for (Wheels::iterator it = mWheels.begin() ; it != mWheels.end() ; ++it)
+        it->UpdateWorldTransform();
+}
+
+//======================================================================================================================
 void AeroplanePhysics::Launched()
 {
     for (Gyros::iterator it = mGyros.begin() ; it != mGyros.end() ; ++it)

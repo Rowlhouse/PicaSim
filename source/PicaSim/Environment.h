@@ -12,6 +12,8 @@
 
 class ObjectEditingOverlay;
 class Runway;
+struct EnvironmentSettings;
+struct LightingSettings;
 
 struct TurbulenceData
 {
@@ -79,6 +81,15 @@ public:
 
     static float GetAirDensity(const Vector3& pos);
 
+    /// Checks that the files a scenery and lighting need can be found
+    static bool CanLoadScenery(const EnvironmentSettings& es, const LightingSettings& ls);
+
+    /// Makes the wind this everywhere, whatever the settings and the terrain, or with null goes back to the wind
+    /// from the settings. The editor uses it to blow air past the aeroplane; the game doesn't use it.
+    void SetUniformWind(const Vector3* wind);
+    /// Whether there's a uniform wind, and if so what it is
+    bool GetUniformWind(Vector3& wind) const;
+
 private:
     friend class ObjectEditingOverlay;
 
@@ -93,6 +104,9 @@ private:
     const char* GetEditModeString() const;
 
     Terrain mTerrain;
+
+    bool    mHasUniformWind = false;
+    Vector3 mUniformWind = Vector3(0, 0, 0);
     std::unique_ptr<Runway> mRunway;
 
     std::unique_ptr<ObjectEditingOverlay> mObjectEditingOverlay;

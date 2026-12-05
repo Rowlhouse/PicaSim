@@ -1,5 +1,6 @@
 #include "EditorView.h"
 #include "EditorHost.h"
+#include "Environment.h"
 #include "KeyBindings.h"
 #include "Icons.h"
 
@@ -12,9 +13,24 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace
 {
+//======================================================================================================================
+/// The inverse of a transform that only rotates and moves
+Transform InverseOf(const Transform& tm)
+{
+    Transform inverse;
+    for (int i = 0 ; i != 3 ; ++i)
+    {
+        for (int j = 0 ; j != 3 ; ++j)
+            inverse.m[i][j] = tm.m[j][i];
+    }
+    inverse.t = -tm.TransposeRotateVec(tm.t);
+    return inverse;
+}
+
 //======================================================================================================================
 /// A button that shows whether it's on, for tools and view options
 bool ToggleButton(const char* label, bool on)
@@ -122,11 +138,34 @@ void EditorView::TurnCamera(float yawDelta, float pitchDelta)
 }
 
 //======================================================================================================================
+void EditorView::KeepAboveGround()
+{
+    // A little above the ground, so the near edge of the view doesn't cut into it
+    const float clearance = 0.3f;
+    const Terrain& terrain = Environment::GetTerrain();
+    // The ground under the camera changes as it moves, so settle it over a few goes
+    for (int i = 0 ; i != 3 ; ++i)
+    {
+        const Vector3 eye = GetCameraPosition();
+        const float lowest = terrain.GetTerrainHeight(eye.x, eye.y, true) + clearance;
+        if (eye.z >= lowest - 1e-4f)
+            return;
+        // The camera is at the pivot's height plus mDistance x sin(pitch), so look down more if that can reach,
+        // and otherwise raise the pivot
+        const float sinPitch = (lowest - mPivot.z) / std::max(mDistance, 1e-3f);
+        if (sinPitch <= sinf(DegreesToRadians(89.0f)))
+            mPitch = std::max(mPitch, RadiansToDegrees(asinf(sinPitch)));
+        else
+            mPivot.z += lowest - eye.z;
+    }
+}
+
+//======================================================================================================================
 void EditorView::Focus(const Vector3& centre, float size, bool resetDirection)
 {
     if (resetDirection)
     {
-        mYaw = DEFAULT_VIEW_YAW;
+        mYaw = DEFAULT_VIEW_YAW + mHeading;
         mPitch = DEFAULT_VIEW_PITCH;
     }
     mPivot = centre;
@@ -142,8 +181,18 @@ void EditorView::LookFrom(ViewDirection direction, const Vector3& aeroplaneCentr
         Focus(aeroplaneCentre, aeroplaneSize, true);
         return;
     }
-    mYaw = VIEWS[direction].mYaw;
+    mYaw = VIEWS[direction].mYaw + mHeading;
     mPitch = VIEWS[direction].mPitch;
+}
+
+//======================================================================================================================
+void EditorView::TurnViewAbout(const Vector3& centre, float degrees)
+{
+    const float a = DegreesToRadians(degrees);
+    const Vector3 offset = mPivot - centre;
+    mPivot = centre + Vector3(offset.x * cosf(a) - offset.y * sinf(a), offset.x * sinf(a) + offset.y * cosf(a),
+        offset.z);
+    mYaw += degrees;
 }
 
 //======================================================================================================================
@@ -399,10 +448,10 @@ bool EditorView::Draw(const Vector3& aeroplaneCentre, float aeroplaneSize, float
         drawList->AddText(pos, IM_COL32(255, 255, 255, 255), text);
     }
 
-    // Air blows past the aeroplane, from the front, while there's smoke, so the smoke streams back
-    EnvironmentSettings& es = mHost.GetSettings().mEnvironmentSettings;
-    es.mWindBearing = 0.0f;
-    es.mWindSpeed = mShowSmoke ? airflowSpeed : 0.0f;
+    // Air blows past the aeroplane, from straight ahead of it, while there's smoke, so the smoke streams back. It's
+    // the same everywhere, whatever the scenery, and otherwise the air is still.
+    const Vector3 airflow = mAirflowDirection * airflowSpeed;
+    Environment::GetInstance().SetUniformWind(mShowSmoke ? &airflow : nullptr);
     return rebuild;
 }
 
@@ -543,7 +592,27 @@ void EditorView::DrawGizmo(GizmoTarget& gizmo, const ImVec2& imageMin, int width
         0.0f, 0.0f, -(fa + n) / (fa - n), -1.0f,
         0.0f, 0.0f, -2.0f * fa * n / (fa - n), 0.0f};
 
-    const Transform& tm = gizmo.mTM;
+    // Work in the aeroplane's own axes, so World means those however the aeroplane is turned: the part relative to
+    // the aeroplane, seen through a view that includes the aeroplane's transform
+    const Transform& frame = gizmo.mFrame;
+    float frameMatrix[16] = {
+        frame.RowX().x, frame.RowX().y, frame.RowX().z, 0.0f,
+        frame.RowY().x, frame.RowY().y, frame.RowY().z, 0.0f,
+        frame.RowZ().x, frame.RowZ().y, frame.RowZ().z, 0.0f,
+        frame.t.x, frame.t.y, frame.t.z, 1.0f};
+    float worldView[16];
+    memcpy(worldView, view, sizeof(view));
+    for (int column = 0 ; column != 4 ; ++column)
+    {
+        for (int row = 0 ; row != 4 ; ++row)
+        {
+            float sum = 0.0f;
+            for (int k = 0 ; k != 4 ; ++k)
+                sum += worldView[k * 4 + row] * frameMatrix[column * 4 + k];
+            view[column * 4 + row] = sum;
+        }
+    }
+    const Transform tm = gizmo.mTM * InverseOf(frame);
     float model[16] = {
         tm.RowX().x, tm.RowX().y, tm.RowX().z, 0.0f,
         tm.RowY().x, tm.RowY().y, tm.RowY().z, 0.0f,
@@ -580,10 +649,12 @@ void EditorView::DrawGizmo(GizmoTarget& gizmo, const ImVec2& imageMin, int width
         x.Normalise();
         z = x.Cross(y).GetNormalised();
         y = z.Cross(x);
-        SetRowX(gizmo.mTM, x);
-        SetRowY(gizmo.mTM, y);
-        SetRowZ(gizmo.mTM, z);
-        gizmo.mTM.t = Vector3(model[12], model[13], model[14]);
+        Transform local;
+        SetRowX(local, x);
+        SetRowY(local, y);
+        SetRowZ(local, z);
+        local.t = Vector3(model[12], model[13], model[14]);
+        gizmo.mTM = local * frame;
         gizmo.mChanged = true;
     }
     mUsingGizmo = ImGuizmo::IsUsing();
@@ -641,6 +712,8 @@ void EditorView::Render(int width, int height)
     fs.mScreenWidth = renderWidth;
     fs.mScreenHeight = renderHeight;
 
+    if (mKeepAboveGround)
+        KeepAboveGround();
     Camera* camera = mHost.GetViewport()->GetCamera();
     camera->SetPosition(GetCameraPosition());
     camera->SetTargetPosition(mPivot);

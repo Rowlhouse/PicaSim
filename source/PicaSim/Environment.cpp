@@ -22,11 +22,11 @@ Environment& Environment::GetInstance()
 // Checks that the files a scenery needs can be found. A scenery can refer to files that aren't there, for
 // example a custom scenery, or one remembered in the settings whose panorama has since been removed or renamed.
 // Checking first means it can be replaced before anything is loaded, rather than failing part way through.
-static bool CanLoadScenery(const GameSettings& gs)
+bool Environment::CanLoadScenery(const EnvironmentSettings& es, const LightingSettings& ls)
 {
-    const TerrainSettings& ts = gs.mEnvironmentSettings.mTerrainSettings;
+    const TerrainSettings& ts = es.mTerrainSettings;
     const bool isPanorama = ts.mType == TerrainSettings::TYPE_PANORAMA;
-    const std::string skyboxName = isPanorama ? ts.mPanoramaName : gs.mLightingSettings.mSkyboxName;
+    const std::string skyboxName = isPanorama ? ts.mPanoramaName : ls.mSkyboxName;
     if (!FileSystem::Exists(FileSystem::FindPath(skyboxName + "/Lighting.xml")))
     {
         TRACE_FILE_IF(ONCE_1) TRACE("Can't find the lighting for %s", skyboxName.c_str());
@@ -65,7 +65,7 @@ bool Environment::Init(LoadingScreenHelper* loadingScreen)
     TRACE_FUNCTION_ONLY(ONCE_1);
     const GameSettings& gs = SimHost::Get().GetSettings();
 
-    if (!CanLoadScenery(gs))
+    if (!CanLoadScenery(gs.mEnvironmentSettings, gs.mLightingSettings))
     {
         // Tell the user, and use the default (generated) scenery instead. That's saved with the settings, so this
         // doesn't happen every time.
@@ -74,7 +74,7 @@ bool Environment::Init(LoadingScreenHelper* loadingScreen)
         GameSettings& settings = SimHost::Get().GetSettings();
         settings.mEnvironmentSettings = EnvironmentSettings();
         settings.mObjectsSettings = ObjectsSettings();
-        if (!CanLoadScenery(settings))
+        if (!CanLoadScenery(settings.mEnvironmentSettings, settings.mLightingSettings))
             settings.mLightingSettings = LightingSettings();
     }
 
@@ -615,6 +615,9 @@ float GetAdjustedWindSpeedBelowZeroWindHeight(float windSpeed, float z, float ze
 //======================================================================================================================
 Vector3 Environment::GetWindAtPosition(const Vector3& pos, uint32 windType, const TurbulenceData* turbulenceData) const
 {
+    if (mHasUniformWind)
+        return mUniformWind;
+
     const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
 
     const float minWindHeight = 0.5f;
@@ -867,6 +870,20 @@ void Environment::InitZeroFlowHeightfield(LoadingScreenHelper* loadingScreen)
             }
         }
     }
+}
+
+//======================================================================================================================
+void Environment::SetUniformWind(const Vector3* wind)
+{
+    mHasUniformWind = wind != nullptr;
+    mUniformWind = wind ? *wind : Vector3(0, 0, 0);
+}
+
+//======================================================================================================================
+bool Environment::GetUniformWind(Vector3& wind) const
+{
+    wind = mUniformWind;
+    return mHasUniformWind;
 }
 
 //======================================================================================================================

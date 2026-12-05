@@ -119,8 +119,21 @@ private:
     /// (Re)builds the live aeroplane from the text of an Aeroplane.xml, with the document's settings. Returns null,
     /// with a description in problem, if PicaSim couldn't read it.
     Aeroplane* BuildAeroplane(const std::string& text, std::string& problem);
-    /// Where the aeroplane is shown, above the ground
+    /// Where the aeroplane is shown: above the scenery's pilot spot, at the chosen height
     Vector3 GetHoldPosition() const;
+    /// Where the aeroplane is shown, turned as chosen
+    Transform GetHoldTransform() const;
+    /// The height above the ground that's used when it's automatic
+    float GetAutomaticHeight() const;
+    /// Moves the aeroplane, and the view with it, to the hold position, after something it depends on has changed.
+    /// oldPosition is where it was.
+    void MoveToHoldPosition(const Vector3& oldPosition);
+    /// Shows a scenery and lighting (or the plain ground and default lighting, if empty), and remembers them
+    void ShowScenery(const std::string& sceneryFile, const std::string& lightingFile);
+    /// Finds the sceneries and lightings that can be shown, the first time they're needed
+    void MakeSceneryLists();
+    /// The Scenery, Lighting and Aeroplane Height menus
+    void DrawSceneryMenus();
     /// Puts the aeroplane back where it's shown, level and still
     void HoldAeroplane();
     /// Sets up the manipulator for the selected element, if it has a position that can be moved
@@ -197,6 +210,23 @@ private:
     std::string mSuppliedSavePath;    ///< A supplied aeroplane made with Save As, which can then be saved
     int  mOpenSelection = -1;         ///< The aeroplane chosen in the Open window
     std::vector<std::string> mRecentFiles; ///< Most recent first
+
+    /// The scenery and lighting shown in the 3D view, which are only for looks. Empty for the plain ground and
+    /// the default lighting.
+    std::string mSceneryFile;
+    std::string mLightingFile;
+    float mAeroplaneHeight = -1.0f;   ///< The height of the aeroplane above the ground, or below 0 for automatic
+    /// How the aeroplane is turned, in degrees: roll (right wing down), pitch (nose up) and yaw (nose left)
+    Vector3 mAeroplaneAttitude = Vector3(0, 0, 0);
+    float mViewHeading = 0.0f;        ///< The yaw the view was last turned to match
+    struct SceneryEntry
+    {
+        std::string mTitle;
+        std::string mPath;
+    };
+    std::vector<SceneryEntry> mSceneries;
+    std::vector<SceneryEntry> mLightings;
+    bool mSceneryListsMade = false;
     std::string mMessage;
     bool mOpenMessagePopup;
     std::string mIniPath;

@@ -148,20 +148,230 @@ EditorApp::~EditorApp()
 //======================================================================================================================
 Vector3 EditorApp::GetHoldPosition() const
 {
-    // Clear of the ground, which isn't quite at zero height
-    float clearance = 3.0f;
+    // Over the scenery's pilot spot, which is generally clear of hills and trees. The plain ground's is the middle.
+    const Vector3& spot = mHost.GetSettings().mEnvironmentSettings.mObserverPosition;
+    const float height = mAeroplaneHeight >= 0.0f ? mAeroplaneHeight : GetAutomaticHeight();
+    return Vector3(spot.x, spot.y, Environment::GetTerrain().GetTerrainHeight(spot.x, spot.y, true) + height);
+}
+
+//======================================================================================================================
+float EditorApp::GetAutomaticHeight() const
+{
+    // Clear of the ground
+    float height = 3.0f;
     if (mAeroplane && mAeroplane->GetPhysics())
-        clearance = std::max(clearance, mAeroplane->GetPhysics()->getAABBRadius() + 1.0f);
-    return Vector3(0, 0, Environment::GetTerrain().GetTerrainHeight(0.0f, 0.0f, true) + clearance);
+        height = std::max(height, mAeroplane->GetPhysics()->getAABBRadius() + 1.0f);
+    return height;
+}
+
+//======================================================================================================================
+void EditorApp::MoveToHoldPosition(const Vector3& oldPosition)
+{
+    if (mAeroplane)
+        HoldAeroplane();
+    const Vector3 position = GetHoldPosition();
+    mView.ShiftView(position - oldPosition);
+    // The view turns with the aeroplane, so it keeps looking at the same side of it
+    const float turn = mAeroplaneAttitude.z - mViewHeading;
+    if (turn != 0.0f)
+        mView.TurnViewAbout(position, turn);
+    mViewHeading = mAeroplaneAttitude.z;
+    mView.SetHeading(mViewHeading);
+    mView.SetKeepAboveGround(!mSceneryFile.empty());
+}
+
+//======================================================================================================================
+void EditorApp::ShowScenery(const std::string& sceneryFile, const std::string& lightingFile)
+{
+    const Vector3 oldPosition = GetHoldPosition();
+    if (mHost.SetScenery(sceneryFile, lightingFile))
+    {
+        mSceneryFile = sceneryFile;
+        mLightingFile = lightingFile;
+    }
+    else
+    {
+        ShowMessage("Couldn't show that scenery or lighting, so the plain ground and default lighting are shown.");
+        mSceneryFile.clear();
+        mLightingFile.clear();
+        mHost.SetScenery(mSceneryFile, mLightingFile);
+    }
+    ImGui::MarkIniSettingsDirty();
+    MoveToHoldPosition(oldPosition);
+}
+
+//======================================================================================================================
+void EditorApp::MakeSceneryLists()
+{
+    if (mSceneryListsMade)
+        return;
+    mSceneryListsMade = true;
+    for (const std::string& base : {std::string("SystemSettings/"), Platform::GetUserSettingsPath()})
+    {
+        for (const std::string& file : FileSystem::ListDirectory(base + "Environment/"))
+        {
+            SceneryEntry entry;
+            entry.mPath = base + "Environment/" + file;
+            if (EndsWith(Lower(file), ".xml") && EditorHost::CanShowScenery(entry.mPath, &entry.mTitle))
+            {
+                if (entry.mTitle.empty())
+                    entry.mTitle = file.substr(0, file.size() - 4);
+                mSceneries.push_back(entry);
+            }
+        }
+        for (const std::string& file : FileSystem::ListDirectory(base + "Lighting/"))
+        {
+            SceneryEntry entry;
+            entry.mPath = base + "Lighting/" + file;
+            LightingSettings lighting;
+            if (EndsWith(Lower(file), ".xml") && lighting.LoadFromFile(entry.mPath))
+            {
+                entry.mTitle = lighting.mTitle.empty() ? file.substr(0, file.size() - 4) : lighting.mTitle;
+                mLightings.push_back(entry);
+            }
+        }
+    }
+    auto byTitle = [](const SceneryEntry& a, const SceneryEntry& b) {return Lower(a.mTitle) < Lower(b.mTitle);};
+    std::sort(mSceneries.begin(), mSceneries.end(), byTitle);
+    std::sort(mLightings.begin(), mLightings.end(), byTitle);
+}
+
+//======================================================================================================================
+void EditorApp::DrawSceneryMenus()
+{
+    const char* onlyForLooks = "It's only for looks. The analysis always uses standard sea level air with no wind, "
+        "whatever is shown.";
+
+    bool open = ImGui::BeginMenu("Scenery");
+    ImGui::SetItemTooltip("The ground and surroundings in the 3D view, from PicaSim's sceneries. The aeroplane is "
+        "shown over the pilot's spot. %s", onlyForLooks);
+    if (open)
+    {
+        MakeSceneryLists();
+        if (ImGui::MenuItem("Plain ground", nullptr, mSceneryFile.empty()) && !mSceneryFile.empty())
+            ShowScenery("", mLightingFile);
+        ImGui::Separator();
+        for (const SceneryEntry& entry : mSceneries)
+        {
+            if (ImGui::MenuItem(entry.mTitle.c_str(), nullptr, mSceneryFile == entry.mPath) &&
+                mSceneryFile != entry.mPath)
+                ShowScenery(entry.mPath, mLightingFile);
+            ImGui::SetItemTooltip("%s", AeroDocument::GetFullPath(entry.mPath).c_str());
+        }
+        if (mSceneries.empty())
+            ImGui::TextDisabled("No sceneries found");
+        ImGui::TextDisabled("Panoramic sceneries can't be shown, as they're pictures from one spot");
+        ImGui::EndMenu();
+    }
+
+    open = ImGui::BeginMenu("Lighting");
+    ImGui::SetItemTooltip("The sky and the light in the 3D view, from PicaSim's lighting. %s", onlyForLooks);
+    if (open)
+    {
+        MakeSceneryLists();
+        if (ImGui::MenuItem("Default", nullptr, mLightingFile.empty()) && !mLightingFile.empty())
+            ShowScenery(mSceneryFile, "");
+        ImGui::Separator();
+        for (const SceneryEntry& entry : mLightings)
+        {
+            if (ImGui::MenuItem(entry.mTitle.c_str(), nullptr, mLightingFile == entry.mPath) &&
+                mLightingFile != entry.mPath)
+                ShowScenery(mSceneryFile, entry.mPath);
+            ImGui::SetItemTooltip("%s", AeroDocument::GetFullPath(entry.mPath).c_str());
+        }
+        ImGui::EndMenu();
+    }
+
+    open = ImGui::BeginMenu("Aeroplane Position");
+    ImGui::SetItemTooltip("How high the aeroplane is shown above the ground, and how it's turned. The smoke "
+        "streams back from it however it's turned. %s", onlyForLooks);
+    if (open)
+    {
+        bool automatic = mAeroplaneHeight < 0.0f;
+        if (ImGui::Checkbox("Automatic", &automatic))
+        {
+            const Vector3 oldPosition = GetHoldPosition();
+            mAeroplaneHeight = automatic ? -1.0f : GetAutomaticHeight();
+            MoveToHoldPosition(oldPosition);
+            ImGui::MarkIniSettingsDirty();
+        }
+        ImGui::SetItemTooltip("Clear of the ground: 3 m, or more for a big aeroplane");
+        ImGui::BeginDisabled(automatic);
+        float height = automatic ? GetAutomaticHeight() : mAeroplaneHeight;
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+        if (ImGui::SliderFloat("Height", &height, 0.0f, 20.0f, "%.1f m"))
+        {
+            const Vector3 oldPosition = GetHoldPosition();
+            mAeroplaneHeight = std::max(height, 0.0f);
+            MoveToHoldPosition(oldPosition);
+            ImGui::MarkIniSettingsDirty();
+        }
+        ImGui::SetItemTooltip("The height of the aeroplane's centre above the ground. Ctrl+click to type a value.");
+        ImGui::EndDisabled();
+
+        ImGui::Separator();
+        struct Angle
+        {
+            const char* mName;
+            float*      mValue;
+            float       mLimit;
+            const char* mTooltip;
+        };
+        const Angle angles[] = {
+            {"Roll", &mAeroplaneAttitude.x, 180.0f, "Positive is right wing down. Ctrl+click to type a value."},
+            {"Pitch", &mAeroplaneAttitude.y, 90.0f, "Positive is nose up. Ctrl+click to type a value."},
+            {"Yaw", &mAeroplaneAttitude.z, 180.0f, "Positive is nose to the left. The view turns with the aeroplane, "
+                "and the Front, Left and other views are the aeroplane's. Ctrl+click to type a value."}};
+        for (const Angle& angle : angles)
+        {
+            float value = *angle.mValue;
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+            if (ImGui::SliderFloat(angle.mName, &value, -angle.mLimit, angle.mLimit, "%.0f\xc2\xb0"))
+            {
+                const Vector3 oldPosition = GetHoldPosition();
+                *angle.mValue = ClampToRange(value, -angle.mLimit, angle.mLimit);
+                MoveToHoldPosition(oldPosition);
+                ImGui::MarkIniSettingsDirty();
+            }
+            ImGui::SetItemTooltip("%s", angle.mTooltip);
+        }
+        if (ImGui::Button("Level"))
+        {
+            const Vector3 oldPosition = GetHoldPosition();
+            mAeroplaneAttitude = Vector3(0, 0, 0);
+            MoveToHoldPosition(oldPosition);
+            ImGui::MarkIniSettingsDirty();
+        }
+        ImGui::SetItemTooltip("No roll, pitch or yaw");
+        ImGui::EndMenu();
+    }
+}
+
+//======================================================================================================================
+Transform EditorApp::GetHoldTransform() const
+{
+    // Roll about the aeroplane's x axis, then pitch about its y axis, then yaw about the vertical
+    const Vector3 a = mAeroplaneAttitude * (PI / 180.0f);
+    const float cr = cosf(a.x), sr = sinf(a.x), cp = cosf(a.y), sp = sinf(a.y), cy = cosf(a.z), sy = sinf(a.z);
+    auto turn = [&](Vector3 v)
+    {
+        v = Vector3(v.x, v.y * cr - v.z * sr, v.y * sr + v.z * cr);    // Right wing down
+        v = Vector3(v.x * cp - v.z * sp, v.y, v.x * sp + v.z * cp);    // Nose up
+        return Vector3(v.x * cy - v.y * sy, v.x * sy + v.y * cy, v.z); // Nose left
+    };
+    Transform tm;
+    tm.SetIdentity();
+    SetRowX(tm, turn(Vector3(1, 0, 0)));
+    SetRowY(tm, turn(Vector3(0, 1, 0)));
+    SetRowZ(tm, turn(Vector3(0, 0, 1)));
+    tm.SetTrans(GetHoldPosition());
+    return tm;
 }
 
 //======================================================================================================================
 void EditorApp::HoldAeroplane()
 {
-    Transform tm;
-    tm.SetIdentity();
-    tm.SetTrans(GetHoldPosition());
-    mAeroplane->SetTransform(tm, Vector3(0, 0, 0), Vector3(0, 0, 0));
+    mAeroplane->SetTransform(GetHoldTransform(), Vector3(0, 0, 0), Vector3(0, 0, 0));
 }
 
 //======================================================================================================================
@@ -181,6 +391,7 @@ void EditorApp::PrepareGizmo(GizmoTarget& gizmo) const
     gizmo.mTM = GetPartTransform(xml, mSelected, mAeroplane->GetAeroplaneSettings().mSizeScale) *
         mAeroplane->GetTransform();
     gizmo.mStartTM = gizmo.mTM;
+    gizmo.mFrame = mAeroplane->GetTransform();
 }
 
 //======================================================================================================================
@@ -318,6 +529,13 @@ int EditorApp::Run(const std::string& fileToOpen)
 {
     InitImGui();
 
+    // The scenery and lighting chosen last time, before the aeroplane is put over it, and the views that go with
+    // how it was turned
+    mViewHeading = mAeroplaneAttitude.z;
+    mView.SetHeading(mViewHeading);
+    if (!mSceneryFile.empty() || !mLightingFile.empty())
+        ShowScenery(mSceneryFile, mLightingFile);
+
     if (!mHelp.Load())
         ShowMessage("Couldn't find docs/AeroplaneXML.md, so there won't be any descriptions of the settings.");
 
@@ -427,6 +645,17 @@ void EditorApp::SettingsReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* ent
         app->mRecentFiles.push_back(line + 7);
     else if (sscanf(line, "Theme=%d", &value) == 1)
         app->mTheme = (EditorTheme) std::min(std::max(value, 0), (int) NUM_THEMES - 1);
+    else if (strncmp(line, "Scenery=", 8) == 0)
+        app->mSceneryFile = line + 8;
+    else if (strncmp(line, "Lighting=", 9) == 0)
+        app->mLightingFile = line + 9;
+    else if (sscanf(line, "AeroplaneHeight=%f", &app->mAeroplaneHeight) == 1)
+    {
+    }
+    else if (sscanf(line, "AeroplaneAttitude=%f,%f,%f", &app->mAeroplaneAttitude.x, &app->mAeroplaneAttitude.y,
+        &app->mAeroplaneAttitude.z) == 3)
+    {
+    }
     else if (!app->mView.ReadSetting(line) && !app->mAnalysis.ReadSetting(line) && !app->mGlide.ReadSetting(line))
         app->mKeys.ReadSetting(line);
 }
@@ -438,6 +667,11 @@ void EditorApp::SettingsWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, I
     buffer->appendf("[%s][Options]\n", handler->TypeName);
     buffer->appendf("AllowSavingSuppliedAeroplanes=%d\n", app->mAllowSavingSuppliedAeroplanes ? 1 : 0);
     buffer->appendf("Theme=%d\n", (int) app->mTheme);
+    buffer->appendf("Scenery=%s\n", app->mSceneryFile.c_str());
+    buffer->appendf("Lighting=%s\n", app->mLightingFile.c_str());
+    buffer->appendf("AeroplaneHeight=%g\n", app->mAeroplaneHeight);
+    buffer->appendf("AeroplaneAttitude=%g,%g,%g\n", app->mAeroplaneAttitude.x, app->mAeroplaneAttitude.y,
+        app->mAeroplaneAttitude.z);
     for (const std::string& path : app->mRecentFiles)
         buffer->appendf("Recent=%s\n", path.c_str());
     app->mView.WriteSettings(*buffer);
@@ -850,8 +1084,16 @@ void EditorApp::DrawMenuBar()
             ImGui::EndMenu();
         }
         ImGui::Separator();
+        DrawSceneryMenus();
+        ImGui::Separator();
         if (ImGui::MenuItem("Reset All to Defaults"))
         {
+            if (!mSceneryFile.empty() || !mLightingFile.empty())
+                ShowScenery("", "");
+            const Vector3 oldPosition = GetHoldPosition();
+            mAeroplaneHeight = -1.0f;
+            mAeroplaneAttitude = Vector3(0, 0, 0);
+            MoveToHoldPosition(oldPosition);
             mAllowSavingSuppliedAeroplanes = false;
             mView.ResetSettings();
             mKeys.ResetToDefaults();
@@ -1457,6 +1699,7 @@ void EditorApp::DrawView()
             std::vector<std::string> models = GetModelNames();
             mView.SetModels(models, models.empty() ? 0 :
                 mAeroplane->GetAeroplaneSettings().mColourScheme % (int) models.size());
+            mView.SetAirflowDirection(-GetHoldTransform().RowX());
             if (mView.Draw(mAeroplane->GetTransform().GetTrans(), size, airflowSpeed, parts, mSelected, clicked,
                 gizmo))
                 mBuiltChangeCount = mDocument.GetChangeCount() - 1;

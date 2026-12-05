@@ -120,7 +120,6 @@ void BoxObject::RenderUpdate(class Viewport* viewport, int renderLevel)
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     }
 
-    const Options& options = PicaSim::GetInstance().GetSettings().mOptions;
     const ModelShader* modelShader = (ModelShader*) ShaderManager::GetInstance().GetShader(SHADER_MODEL);
     modelShader->Use();
     glUniform1f(modelShader->u_specularExponent, 100.0f);

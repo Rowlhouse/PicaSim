@@ -49,15 +49,9 @@ bool EditorHost::Init()
     ts.mHeightmapDetail = 4;
     ts.mPlainHeight = 0.0f;
     es.mObserverPosition = Vector3(0, 0, 0);
-    es.mWindSpeed = 0.0f;
-    es.mWindGustAmplitudeFraction = 0.0f;
-    es.mWindGustBearingAmplitude = 0.0f;
-    es.mTurbulenceAmount = 0.0f;
-    es.mSurfaceTurbulence = 0.0f;
-    es.mShearTurbulence = 0.0f;
-    es.mDeadAirTurbulence = 0.0f;
-    es.mThermalDensity = 0.0f;
     es.mRunwayType = EnvironmentSettings::RUNWAY_NONE;
+    MakeCalm(es);
+    mPlainGround = es;
     mGameSettings.mObjectsSettings = ObjectsSettings();
 
     SilentLoadingScreen loadingScreen;
@@ -74,6 +68,62 @@ bool EditorHost::Init()
     Camera* camera = RenderManager::GetInstance().CreateCamera();
     mViewport = RenderManager::GetInstance().CreateViewport(0.0f, 0.0f, 1.0f, 1.0f, camera);
     return true;
+}
+
+//======================================================================================================================
+void EditorHost::MakeCalm(EnvironmentSettings& es)
+{
+    es.mWindSpeed = 0.0f;
+    es.mWindGustAmplitudeFraction = 0.0f;
+    es.mWindGustBearingAmplitude = 0.0f;
+    es.mTurbulenceAmount = 0.0f;
+    es.mSurfaceTurbulence = 0.0f;
+    es.mShearTurbulence = 0.0f;
+    es.mDeadAirTurbulence = 0.0f;
+    es.mThermalDensity = 0.0f;
+}
+
+//======================================================================================================================
+bool EditorHost::CanShowScenery(const std::string& sceneryFile, std::string* title)
+{
+    EnvironmentSettings es;
+    if (!es.LoadFromFile(sceneryFile))
+        return false;
+    if (title)
+        *title = es.mTitle;
+    // A panoramic scenery is a picture from one place, so it only looks right from there. Check its files are
+    // there too, as PicaSim would otherwise stop to say it couldn't load it.
+    return es.mTerrainSettings.mType != TerrainSettings::TYPE_PANORAMA &&
+        Environment::CanLoadScenery(es, LightingSettings());
+}
+
+//======================================================================================================================
+bool EditorHost::SetScenery(const std::string& sceneryFile, const std::string& lightingFile)
+{
+    // Read everything first, so nothing changes if a file can't be read
+    EnvironmentSettings es = mPlainGround;
+    if (!sceneryFile.empty() && (!CanShowScenery(sceneryFile) || !es.LoadFromFile(sceneryFile)))
+        return false;
+    LightingSettings lighting;
+    if (!lightingFile.empty() && !lighting.LoadFromFile(lightingFile))
+        return false;
+    if (!Environment::CanLoadScenery(es, lighting))
+        return false;
+
+    // The scenery is only for looks, so the air stays calm (and the measurements use standard air anyway)
+    MakeCalm(es);
+
+    SilentLoadingScreen loadingScreen;
+    Environment::Terminate();
+    mGameSettings.mEnvironmentSettings = es;
+    mGameSettings.mLightingSettings = lighting;
+    mGameSettings.mObjectsSettings = ObjectsSettings();
+    if (!sceneryFile.empty() && !es.mObjectsSettingsFile.empty())
+        mGameSettings.mObjectsSettings.LoadFromFile(es.mObjectsSettingsFile);
+    bool result = Environment::Init(&loadingScreen);
+    // If it couldn't load the scenery, Environment::Init falls back to the game's own default, so calm that too
+    MakeCalm(mGameSettings.mEnvironmentSettings);
+    return result;
 }
 
 //======================================================================================================================

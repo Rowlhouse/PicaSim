@@ -49,6 +49,10 @@ public:
 
     void Launched();
 
+    /// After the aeroplane is moved without a physics step, moves the engines and wheels with it, as they otherwise
+    /// only follow it after a step. Used by the editor's measurements, not by the game.
+    void UpdatePartsAfterMoving();
+
     void EntityUpdate(float deltaTime, int entityLevel) OVERRIDE;
 
     /// Sets the object transform (offset from CoM) and CoM velocities

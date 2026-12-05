@@ -1,6 +1,8 @@
 #ifndef WINDTUNNEL_H
 #define WINDTUNNEL_H
 
+#include "Framework.h"
+
 #include <string>
 #include <vector>
 
@@ -56,6 +58,25 @@ struct WindTunnelResult
     float mMilliseconds = 0.0f;  ///< How long the measurement took
 
     std::string mProblem;
+};
+
+/// While one of these exists, the aeroplane is in standard sea level air with no wind. All the measurements use it,
+/// so they never depend on the scenery being shown, on how high the aeroplane is held above it, or on the air blown
+/// past to show the smoke.
+class StandardAir
+{
+public:
+    explicit StandardAir(Aeroplane& aeroplane);
+    ~StandardAir();
+    StandardAir(const StandardAir&) = delete;
+    StandardAir& operator=(const StandardAir&) = delete;
+
+    /// The density of the air the measurements use
+    static float GetDensity();
+
+private:
+    bool    mHadUniformWind;
+    Vector3 mUniformWind;
 };
 
 /// Measures one angle of attack at one airspeed, letting the wash, servos and propellers settle for numSteps physics

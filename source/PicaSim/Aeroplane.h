@@ -93,6 +93,8 @@ public:
     void ClearCrashFlags() {mCrashFlags = 0;}
 
     float GetAirDensity() const {return mAirDensity;}
+    /// Sets the air density until the next update, which works it out from the height again
+    void SetAirDensity(float airDensity) {mAirDensity = airDensity;}
 
     Vector3 GetLastLaunchPosition() const {return mLastLaunchPos;}
 

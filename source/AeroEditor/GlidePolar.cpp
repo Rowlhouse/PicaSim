@@ -96,6 +96,7 @@ bool ParabolaPeak(float x0, float y0, float x1, float y1, float x2, float y2, fl
 //======================================================================================================================
 GlidePolarResult RunGlidePolar(Aeroplane& aeroplane, EditorController& controller, const GlidePolarSettings& settings)
 {
+    StandardAir standardAir(aeroplane);
     const auto startTime = std::chrono::steady_clock::now();
     GlidePolarResult result;
     result.mSettings = settings;

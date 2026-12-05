@@ -9,6 +9,29 @@
 #include <chrono>
 #include <cmath>
 
+//======================================================================================================================
+StandardAir::StandardAir(Aeroplane& aeroplane)
+{
+    // Still air everywhere, whatever the settings say and whatever is blown past for the smoke
+    Environment& environment = Environment::GetInstance();
+    mHadUniformWind = environment.GetUniformWind(mUniformWind);
+    const Vector3 still(0.0f, 0.0f, 0.0f);
+    environment.SetUniformWind(&still);
+    aeroplane.SetAirDensity(GetDensity());
+}
+
+//======================================================================================================================
+StandardAir::~StandardAir()
+{
+    Environment::GetInstance().SetUniformWind(mHadUniformWind ? &mUniformWind : nullptr);
+}
+
+//======================================================================================================================
+float StandardAir::GetDensity()
+{
+    return Environment::GetAirDensity(Vector3(0.0f, 0.0f, 0.0f));
+}
+
 namespace
 {
 //======================================================================================================================
@@ -39,6 +62,7 @@ Vector3 GetTunnelPosition(const AeroplanePhysics& physics)
 /// numSteps physics steps, and measures the forces
 WindTunnelPoint MeasureAt(Aeroplane& aeroplane, float alpha, float airspeed, float area, float chord, int numSteps)
 {
+    StandardAir standardAir(aeroplane);
     AeroplanePhysics* physics = aeroplane.GetPhysics();
     const Vector3 position = GetTunnelPosition(*physics);
     // The physics runs in steps of this size in the game
@@ -54,6 +78,10 @@ WindTunnelPoint MeasureAt(Aeroplane& aeroplane, float alpha, float airspeed, flo
     for (int i = 0 ; i < std::max(numSteps, 1) ; ++i)
     {
         aeroplane.SetTransform(tm, velocity, Vector3(0, 0, 0));
+        // The engines and wheels only follow the aeroplane after a physics step, which this doesn't take. Without
+        // moving them too, their thrust and drag would act from wherever the aeroplane was before, and in its old
+        // direction, which gives a pitching moment that depends on how far away that was.
+        physics->UpdatePartsAfterMoving();
         physics->ClearAppliedForces();
         physics->EntityUpdate(deltaTime, ENTITY_LEVEL_LOOP_PRE_PHYSICS);
         force = physics->GetAppliedForce();
@@ -85,6 +113,7 @@ WindTunnelPoint MeasureWindTunnelPoint(Aeroplane& aeroplane, float alpha, float 
 //======================================================================================================================
 WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& settings)
 {
+    StandardAir standardAir(aeroplane);
     const auto startTime = std::chrono::steady_clock::now();
     WindTunnelResult result;
     result.mSettings = settings;
@@ -176,6 +205,7 @@ WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& s
 //======================================================================================================================
 TrimPoint MeasureTrimPoint(Aeroplane& aeroplane, float airspeed, float area, float chord)
 {
+    StandardAir standardAir(aeroplane);
     TrimPoint result;
     AeroplanePhysics* physics = aeroplane.GetPhysics();
     if (!physics || area <= 0.0f || chord <= 0.0f || airspeed <= 0.0f)
@@ -240,6 +270,7 @@ TrimPoint MeasureTrimPoint(Aeroplane& aeroplane, float airspeed, float area, flo
 //======================================================================================================================
 bool MeasureStaticMargin(Aeroplane& aeroplane, float airspeed, float alpha, float area, float chord, float& margin)
 {
+    StandardAir standardAir(aeroplane);
     if (!aeroplane.GetPhysics() || area <= 0.0f || chord <= 0.0f)
         return false;
     WindTunnelPoint a = MeasureAt(aeroplane, alpha - 1.5f, airspeed, area, chord, 120);

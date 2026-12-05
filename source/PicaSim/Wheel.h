@@ -45,6 +45,9 @@ public:
     /// the steering).
     void GetDrawInfo(Vector3& top, Vector3& centre, Vector3& axle, Vector3& up, float& radius) const;
 
+    /// Moves the wheel with the aeroplane, which otherwise only happens in a physics step
+    void UpdateWorldTransform();
+
 private:
     // Pretty much constant stuff
     class Aeroplane*  mAeroplane;

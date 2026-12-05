@@ -164,6 +164,12 @@ float Wheel::GetSuspensionForce() const
 }
 
 //======================================================================================================================
+void Wheel::UpdateWorldTransform()
+{
+    mRaycastVehicle->updateWheelTransform(mWheel, false);
+}
+
+//======================================================================================================================
 void Wheel::SetBrake(float brake)
 {
     mRaycastVehicle->setBrake(brake, mWheel);

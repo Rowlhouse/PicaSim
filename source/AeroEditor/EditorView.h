@@ -25,6 +25,7 @@ struct GizmoTarget
     bool      mChanged = false;   ///< Set when mTM has been changed
     bool      mEnded = false;     ///< Set when a drag finishes
     Transform mStartTM;           ///< mTM before any change this frame
+    Transform mFrame = Transform::g_Identity; ///< The aeroplane, whose axes the manipulator calls World
     bool      mScaled = false;    ///< Set when mScale has been changed
     Vector3   mScale = Vector3(1, 1, 1); ///< While scaling, the scale along the part's axes since the drag started
 };
@@ -74,6 +75,16 @@ public:
     void SetSmoothEdges(bool smooth) {mSmoothEdges = smooth;}
     /// Looks at the pivot from this direction (in degrees), keeping the distance
     void SetViewAngles(float yaw, float pitch) {mYaw = yaw; mPitch = pitch;}
+    /// Moves the camera, and where it looks, by this much
+    void ShiftView(const Vector3& delta) {mPivot += delta;}
+    /// Turns the camera, and where it looks, about a vertical line through centre
+    void TurnViewAbout(const Vector3& centre, float degrees);
+    /// The way the aeroplane's nose points, in degrees left of x, so that Front, Left and so on are the aeroplane's
+    void SetHeading(float degrees) {mHeading = degrees;}
+    /// The way the air blows past the aeroplane to show the smoke: from straight ahead of the nose
+    void SetAirflowDirection(const Vector3& direction) {mAirflowDirection = direction;}
+    /// Stops the camera going below the ground, which matters when there's scenery to hide things
+    void SetKeepAboveGround(bool keep) {mKeepAboveGround = keep;}
 
     /// Reads one line of the saved settings, returning false if it isn't one of the view's
     bool ReadSetting(const char* line);
@@ -98,6 +109,8 @@ private:
     void MoveCamera(const Vector3& delta) {mPivot += delta;}
     /// Turns the camera about its own position
     void TurnCamera(float yawDelta, float pitchDelta);
+    /// Looks down more, or failing that raises the camera, so it's above the ground
+    void KeepAboveGround();
 
     EditorHost& mHost;
     KeyBindings& mKeys;
@@ -137,6 +150,9 @@ private:
     Transform mInertiaBoxTM;
     Vector3 mInertiaBoxHalfSize = Vector3(0, 0, 0);
     bool mSmoothEdges = true;
+    bool mKeepAboveGround = false;
+    float mHeading = 0.0f;
+    Vector3 mAirflowDirection = Vector3(-1, 0, 0);
     Tool mTool;
     bool mLocalAxes;
     std::vector<std::string> mModelNames;
