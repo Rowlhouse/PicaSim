@@ -88,6 +88,8 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
 
     mAeroplane = aeroplane;
     RenderManager::GetInstance().RegisterRenderObject(this, RENDER_LEVEL_OBJECTS);
+    // The faded propellers and propeller disks, which are drawn after everything solid
+    RenderManager::GetInstance().RegisterRenderObject(this, RENDER_LEVEL_FADED_OBJECTS);
 
     TiXmlHandle docHandle( &aeroplaneDoc );
 
@@ -486,6 +488,7 @@ void AeroplaneGraphics::Terminate()
 {
     TRACE_METHOD_ONLY(ONCE_2);
     RenderManager::GetInstance().UnregisterRenderObject(this, RENDER_LEVEL_OBJECTS);
+    RenderManager::GetInstance().UnregisterRenderObject(this, RENDER_LEVEL_FADED_OBJECTS);
     RenderManager::GetInstance().UnregisterShadowCasterObject(this);
     EntityManager::GetInstance().UnregisterEntity(this, ENTITY_LEVEL_LOOP_POST_PHYSICS);
     // Stop the smoke, which then fades away, rather than leaving the emitters behind
@@ -679,8 +682,8 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
     const Options& options = SimHost::Get().GetSettings().mOptions;
-    
-    if (renderLevel != RENDER_LEVEL_TERRAIN_SHADOW)
+
+    if (renderLevel == RENDER_LEVEL_OBJECTS)
         RenderDebug(viewport, renderLevel);
 
     if (!mVisible)
@@ -743,9 +746,8 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
 
                     mRenderModel.SetComponentTM(cs.mName, tm);
 
+                    // The propeller fades out as it turns faster, as the propeller disk fades in
                     float alphaScale = ClampToRange(1.0f - graphicsAngle / DegreesToRadians(360.0f), 0.0f, 1.0f);
-                    if (renderLevel == RENDER_LEVEL_TERRAIN_SHADOW)
-                        alphaScale *= 0.0f;//mShadowAmount;
                     mRenderModel.SetAlphaScale(cs.mName, alphaScale);
                 }
                 else
@@ -770,19 +772,35 @@ void AeroplaneGraphics::RenderUpdate(Viewport* viewport, int renderLevel)
     }
 
 
-    if (mRenderModel.IsCreated())
+    const bool drawModel = mRenderModel.IsCreated() && options.mRenderPreference != Options::RENDER_PREFER_COMPONENTS;
+    const bool drawComponents = !mRenderModel.IsCreated() || options.mRenderPreference != Options::RENDER_PREFER_3DS;
+
+    if (renderLevel == RENDER_LEVEL_FADED_OBJECTS)
     {
-        if (options.mRenderPreference != Options::RENDER_PREFER_COMPONENTS)
-            RenderUpdate3DS(viewport, renderLevel);
-        if (options.mRenderPreference != Options::RENDER_PREFER_3DS)
-            RenderUpdateComponents(viewport, renderLevel);
-    }
-    else
-    {
-        RenderUpdateComponents(viewport, renderLevel);
+        // Everything solid has been drawn, so the faded propellers and the propeller disks are blended over it. They
+        // test the depth but don't write it, so they don't hide each other, and they're never hidden by parts that
+        // are behind them.
+        if (drawModel && mRenderModel.HasFadedParts())
+            RenderUpdate3DS(viewport, renderLevel, RenderModel::PARTS_FADED);
+        RenderUpdatePropDisks(viewport, renderLevel);
+        return;
     }
 
-    RenderUpdatePropDisks(viewport, renderLevel);
+    if (renderLevel == RENDER_LEVEL_TERRAIN_SHADOW)
+    {
+        // The shadow is drawn in one colour without depth testing, so it can all be drawn together
+        if (drawModel)
+            RenderUpdate3DS(viewport, renderLevel, RenderModel::PARTS_ALL);
+        if (drawComponents)
+            RenderUpdateComponents(viewport, renderLevel);
+        RenderUpdatePropDisks(viewport, renderLevel);
+        return;
+    }
+
+    if (drawModel)
+        RenderUpdate3DS(viewport, renderLevel, RenderModel::PARTS_SOLID);
+    if (drawComponents)
+        RenderUpdateComponents(viewport, renderLevel);
 }
 
 //======================================================================================================================
@@ -1069,12 +1087,14 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
         glVertexAttribPointer(modelShader->a_position, 3, GL_FLOAT, GL_FALSE, 0, (GLvoid*) diskPoints);
         glVertexAttrib3f(modelShader->a_normal, 0.0f, 0, 0.0f);
 
-        // Set the colour - combine shadow colour with disk colour when rendering terrain shadow
+        // In the shadow, the disk is the shadow's colour, as thin as the disk is, so it darkens like the rest of
+        // the shadow and blends with the faded propeller's shadow
         Vector4 diskColour = propDisk.mColour;
         diskColour.w *= opacity;
         if (renderLevel == RENDER_LEVEL_TERRAIN_SHADOW)
         {
-            diskColour.w *= mShadowAmount;
+            float c = ClampToRange(1.0f - mShadowAmount, 0.0f, 1.0f);
+            diskColour = Vector4(c, c, c, diskColour.w);
         }
 
         glVertexAttrib4f(modelShader->a_colour, diskColour.x, diskColour.y, diskColour.z, diskColour.w);
@@ -1087,7 +1107,7 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
 }
 
 //======================================================================================================================
-void AeroplaneGraphics::RenderUpdate3DS(Viewport* viewport, int renderLevel)
+void AeroplaneGraphics::RenderUpdate3DS(Viewport* viewport, int renderLevel, RenderModel::Parts parts)
 {
     TRACE_METHOD_ONLY(ONCE_2);
     const Options& options = SimHost::Get().GetSettings().mOptions;
@@ -1106,11 +1126,11 @@ void AeroplaneGraphics::RenderUpdate3DS(Viewport* viewport, int renderLevel)
     {
         float c = ClampToRange(1.0f - mShadowAmount, 0.0f, 1.0f);
         Vector4 colour(c, c, c, 1);
-        mRenderModel.Render(&colour, true, false);
+        mRenderModel.Render(&colour, true, false, parts);
     }
     else
     {
-        mRenderModel.Render(0, false, options.mSeparateSpecular);
+        mRenderModel.Render(0, false, options.mSeparateSpecular, parts);
     }
     esPopMatrix();
 }

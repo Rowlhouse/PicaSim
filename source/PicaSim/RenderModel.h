@@ -60,8 +60,19 @@ public:
 
     // clears any loaded model
     void Terminate();
+    /// Which parts to draw: faded parts are those given an alpha scale below 1 (such as a turning propeller)
+    enum Parts
+    {
+        PARTS_ALL,   ///< The solid parts, then the faded ones
+        PARTS_SOLID,
+        PARTS_FADED
+    };
+
     /// if colour is non-zero then it is used for the colour. If forceColour is true then all texture/lighting etc is disabled
-    void Render(const Vector4* colour, bool forceColour, bool separateSpecular) const;
+    void Render(const Vector4* colour, bool forceColour, bool separateSpecular, Parts parts = PARTS_ALL) const;
+
+    /// Whether any part has an alpha scale below 1
+    bool HasFadedParts() const;
 
     bool IsCreated() const;
 
@@ -110,6 +121,9 @@ public:
 
 private:
     void CalculateBoundingRadius();
+
+    /// Draws either the solid parts or the faded ones. Faded parts are blended, and don't write the depth.
+    void RenderComponents(const Vector4* colour, bool forceColour, bool separateSpecular, bool faded) const;
 
     /// Loads or returns a loaded/cached texture using the textureName and path from modelFile. 
     /// Converts to RGB565 if necessary, and also applies a HSV colour offset if desired.

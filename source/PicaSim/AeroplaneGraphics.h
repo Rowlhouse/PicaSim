@@ -69,7 +69,7 @@ private:
     void RenderBox(const Transform& tm, const Vector3& extents, const Vector3& colourTop, const Vector3& colourSides,
         const Vector3& colourFront, const Vector3& colourBottom, int renderLevel);
     void RenderUpdatePropDisks(Viewport* viewport, int renderLevel);
-    void RenderUpdate3DS(Viewport* viewport, int renderLevel);
+    void RenderUpdate3DS(Viewport* viewport, int renderLevel, RenderModel::Parts parts);
     void RenderDebug(Viewport* viewport, int renderLevel);
     Aeroplane* mAeroplane;
 

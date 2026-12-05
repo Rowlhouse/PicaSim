@@ -31,6 +31,8 @@ enum RenderLevels
     RENDER_LEVEL_OBJECTS_BACKGROUND = 25,  // Invisible objects (collision proxies for panoramas)
     RENDER_LEVEL_OBJECTS =           30,
     RENDER_LEVEL_TERRAIN_SHADOW =    40,
+    RENDER_LEVEL_FADED_OBJECTS =     41,  // Translucent parts of objects, like turning propellers, after everything solid
+    RENDER_LEVEL_PARTICLES =         42,
     RENDER_LEVEL_DEBUG   =           50,
 };
 

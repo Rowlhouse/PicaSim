@@ -533,22 +533,50 @@ void RenderModel::SetAlphaScale(const std::string& componentName, float alphaSca
 }
 
 //======================================================================================================================
-void RenderModel::Render(const Vector4* colour, bool forceColour, bool separateSpecular) const
+void RenderModel::Render(const Vector4* colour, bool forceColour, bool separateSpecular, Parts parts) const
 {
     if (!IsCreated())
         return;
 
-    Vector4 col(1, 1, 1, 0);
+    // The solid parts go first, so that faded parts (like a turning propeller) are blended over them and over what's
+    // behind, rather than being hidden by whatever happens to come later in the model
+    if (parts != PARTS_FADED)
+        RenderComponents(colour, forceColour, separateSpecular, false);
+    if (parts != PARTS_SOLID)
+        RenderComponents(colour, forceColour, separateSpecular, true);
+}
 
+//======================================================================================================================
+bool RenderModel::HasFadedParts() const
+{
+    for (Components::const_iterator it = mComponents.begin() ; it != mComponents.end() ; ++it)
+    {
+        if (it->mAlphaScale < 1.0f)
+            return true;
+    }
+    return false;
+}
+
+//======================================================================================================================
+void RenderModel::RenderComponents(const Vector4* colour, bool forceColour, bool separateSpecular, bool faded) const
+{
     int index = 0;
     for (Components::const_iterator it = mComponents.begin() ; it != mComponents.end() ; ++it, ++index)
     {
         const Component& component = *it;
-        const Vector4* thisColour = colour;
+        if ((component.mAlphaScale < 1.0f) != faded)
+            continue;
+        if (faded && component.mAlphaScale <= 0.0f)
+            continue;
 
-        if (component.mAlphaScale < 1.0f)
+        // A faded part keeps any colour it's given (such as the shadow's), with its alpha scaled
+        Vector4 col(1, 1, 1, 1);
+        const Vector4* thisColour = colour;
+        if (faded)
         {
-            col.w = component.mAlphaScale;
+            if (colour)
+                col = *colour;
+            col.w *= component.mAlphaScale;
             thisColour = &col;
         }
 
@@ -560,6 +588,9 @@ void RenderModel::Render(const Vector4* colour, bool forceColour, bool separateS
         ShaderProgramModelInfo shaderInfo;
         if (PartRenderPre(thisColour, forceColour, shaderInfo, index, separateSpecular))
         {
+            // A faded part is tested against the depth but doesn't write it, so it doesn't hide what's behind it
+            if (faded)
+                glDepthMask(GL_FALSE);
             PartRender(thisColour, forceColour, shaderInfo, index);
             PartRenderPost(thisColour, forceColour, index);
         }

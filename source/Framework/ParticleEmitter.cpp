@@ -83,13 +83,13 @@ ParticleEmitter::ParticleEmitter(
     mViewportToUse(0)
 {
     TRACE_METHOD_ONLY(ONCE_2);
-    RenderManager::GetInstance().RegisterRenderObject(this, RENDER_LEVEL_TERRAIN_SHADOW+1);
+    RenderManager::GetInstance().RegisterRenderObject(this, RENDER_LEVEL_PARTICLES);
 }
 
 //======================================================================================================================
 ParticleEmitter::~ParticleEmitter()
 {
-    RenderManager::GetInstance().UnregisterRenderObject(this, RENDER_LEVEL_TERRAIN_SHADOW+1);
+    RenderManager::GetInstance().UnregisterRenderObject(this, RENDER_LEVEL_PARTICLES);
 }
 
 //======================================================================================================================
