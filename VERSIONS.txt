@@ -1,3 +1,11 @@
+Version 1.9.0
+- Fix the propeller disappearing behind the wing and other parts as it speeds up and fades, which showed most on aeroplanes like the Spitfire whose propeller turns slowly at idle. The turning propeller now shows in the shadow too
+- The propeller disc can show painted tips, like the Spitfire's yellow ones, and has a shine that follows the twist of the blades
+- AeroEditor can show the aeroplane over PicaSim's sceneries, with their lighting, and held at any height and angle. It's only for looks: the analysis always uses standard air
+- AeroEditor can make the thumbnails shown when choosing an aeroplane (File > Make Thumbnail)
+- AeroEditor: fix the pitching moment, and so the trim, for aeroplanes with wheel drag or a running engine, such as the Spitfire and F18
+- A new thumbnail for the ASW15
+
 Version 1.8.0
 - Add AeroEditor, an editor for aeroplanes, installed alongside PicaSim on Windows, Linux and macOS (search for PicaSim AeroEditor, or on Linux run the AppImage with --aeroeditor). It shows an aeroplane's model and physics parts in 3D, lets you move, rotate and resize the parts, and explains every setting
 - AeroEditor also shows how an aeroplane will fly, using PicaSim's own flight model: its lift, drag and stability in a wind tunnel, where it trims, and its glide polar
