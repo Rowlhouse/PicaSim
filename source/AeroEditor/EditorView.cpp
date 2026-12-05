@@ -395,9 +395,10 @@ bool EditorView::Draw(const Vector3& aeroplaneCentre, float aeroplaneSize, float
             Focus(aeroplaneCentre, aeroplaneSize, false);
     }
 
-    if (selectedElement >= 0)
+    // While making a thumbnail, the view shows just what it will: no outlines, centre of mass or manipulator
+    if (selectedElement >= 0 && !mShowThumbnailFrame)
         DrawPartOutlines(parts, selectedElement, Vector3(1.0f, 0.8f, 0.0f));
-    if (mShowInertiaBox && mInertiaBoxHalfSize.GetLengthSquared() > 0.0f)
+    if (mShowInertiaBox && mInertiaBoxHalfSize.GetLengthSquared() > 0.0f && !mShowThumbnailFrame)
     {
         PartBox box;
         box.mElement = -1;
@@ -433,7 +434,24 @@ bool EditorView::Draw(const Vector3& aeroplaneCentre, float aeroplaneSize, float
         clickedElement = PickPart(parts, start, direction);
     }
 
-    DrawGizmo(gizmo, imageMin, width, height);
+    if (!mShowThumbnailFrame)
+        DrawGizmo(gizmo, imageMin, width, height);
+
+    // The square that a thumbnail is taken from, with the rest dimmed
+    if (mShowThumbnailFrame)
+    {
+        const float side = GetThumbnailFrameSize();
+        const ImVec2 min(imageMin.x + 0.5f * (width - side), imageMin.y + 0.5f * (height - side));
+        const ImVec2 max(min.x + side, min.y + side);
+        const ImVec2 end(imageMin.x + width, imageMin.y + height);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImU32 dim = IM_COL32(0, 0, 0, 110);
+        drawList->AddRectFilled(imageMin, ImVec2(end.x, min.y), dim);
+        drawList->AddRectFilled(ImVec2(imageMin.x, max.y), end, dim);
+        drawList->AddRectFilled(ImVec2(imageMin.x, min.y), ImVec2(min.x, max.y), dim);
+        drawList->AddRectFilled(ImVec2(max.x, min.y), ImVec2(end.x, max.y), dim);
+        drawList->AddRect(min, max, IM_COL32(255, 255, 255, 220), 0.0f, 0, 2.0f);
+    }
 
     // Show the movement speed for a moment after it changes
     if (ImGui::GetTime() < mMoveSpeedShownUntil)
@@ -694,7 +712,12 @@ void EditorView::Render(int width, int height)
         mHeight = height;
         mRenderWidth = renderWidth;
     }
+    RenderInto(*mFrameBuffer, renderWidth, renderHeight, (float) scale);
+}
 
+//======================================================================================================================
+void EditorView::RenderInto(FrameBufferObject& frameBuffer, int renderWidth, int renderHeight, float lineWidth)
+{
     Options& options = mHost.GetSettings().mOptions;
     if (mShowModel && mShowParts)
         options.mRenderPreference = Options::RENDER_PREFER_BOTH;
@@ -702,7 +725,7 @@ void EditorView::Render(int width, int height)
         options.mRenderPreference = Options::RENDER_PREFER_COMPONENTS;
     else
         options.mRenderPreference = Options::RENDER_PREFER_3DS;
-    options.mDrawAeroplaneCoM = mShowCoM ? Options::COM_CROSS : Options::COM_NONE;
+    options.mDrawAeroplaneCoM = mShowCoM && !mShowThumbnailFrame ? Options::COM_CROSS : Options::COM_NONE;
     options.mEnableSmoke = mShowSmoke;
     options.mControlledPlaneShadows = mShowShadow ? Options::PROJECTED : Options::NONE;
     options.mOtherShadows = Options::NONE;
@@ -720,10 +743,10 @@ void EditorView::Render(int width, int height)
     camera->SetUpDirection(Vector3(0, 0, 1));
     camera->SetVerticalFOV(DegreesToRadians(40.0f));
 
-    mFrameBuffer->Bind();
+    frameBuffer.Bind();
     glViewport(0, 0, renderWidth, renderHeight);
     // Thicker lines, so outlines don't fade when the picture is shrunk
-    glLineWidth((float) scale);
+    glLineWidth(lineWidth);
     RenderManager::GetInstance().RenderWithoutSwap();
     glLineWidth(1.0f);
     // Some of the drawing (such as shadows) leaves the alpha below 1, which would let the panel show through when
@@ -732,5 +755,80 @@ void EditorView::Render(int width, int height)
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    mFrameBuffer->Release();
+    frameBuffer.Release();
+}
+
+//======================================================================================================================
+ImTextureID EditorView::GetViewTexture() const
+{
+    return mFrameBuffer ? (ImTextureID) (intptr_t) mFrameBuffer->GetTextureHandle() : (ImTextureID) 0;
+}
+
+//======================================================================================================================
+float EditorView::GetThumbnailFrameSize() const
+{
+    return THUMBNAIL_FRAME_FRACTION * (float) std::min(mWidth, mHeight);
+}
+
+//======================================================================================================================
+bool EditorView::GetThumbnailFrameUVs(ImVec2& uv0, ImVec2& uv1) const
+{
+    if (!mFrameBuffer || mWidth <= 0 || mHeight <= 0)
+        return false;
+    const float side = GetThumbnailFrameSize();
+    const float x0 = 0.5f * (mWidth - side) / mWidth;
+    const float y0 = 0.5f * (mHeight - side) / mHeight;
+    // The texture is upside down compared with ImGui's convention
+    uv0 = ImVec2(x0, 1.0f - y0);
+    uv1 = ImVec2(1.0f - x0, y0);
+    return true;
+}
+
+//======================================================================================================================
+bool EditorView::CaptureThumbnail(int size, std::vector<unsigned char>& rgb)
+{
+    if (!mFrameBuffer || mWidth <= 0 || mHeight <= 0 || size <= 0)
+        return false;
+
+    // Draw the whole view again, at the size that makes the square twice the thumbnail's size, so that halving it
+    // smooths the edges. The camera and the shape of the view are the same, so the square shows the same thing.
+    const int square = size * 2;
+    const float scale = square / GetThumbnailFrameSize();
+    const int renderWidth = std::max((int) lroundf(mWidth * scale), square);
+    const int renderHeight = std::max((int) lroundf(mHeight * scale), square);
+    FrameBufferObject frameBuffer(renderWidth, renderHeight, GL_RGBA, GL_UNSIGNED_BYTE);
+
+    // Just the aeroplane and its surroundings, with any smoke, but no centre of mass cross or outlines. (The
+    // manipulator is drawn over the picture, not into it.)
+    const bool showCoM = mShowCoM;
+    mShowCoM = false;
+    RenderInto(frameBuffer, renderWidth, renderHeight, 2.0f);
+    mShowCoM = showCoM;
+
+    std::vector<unsigned char> pixels(square * square * 4);
+    frameBuffer.Bind();
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels((renderWidth - square) / 2, (renderHeight - square) / 2, square, square, GL_RGBA, GL_UNSIGNED_BYTE,
+        pixels.data());
+    frameBuffer.Release();
+
+    // Average each 2x2 block, turning it the right way up (OpenGL's rows go from the bottom)
+    rgb.resize(size * size * 3);
+    for (int y = 0 ; y != size ; ++y)
+    {
+        for (int x = 0 ; x != size ; ++x)
+        {
+            for (int c = 0 ; c != 3 ; ++c)
+            {
+                int sum = 0;
+                for (int dy = 0 ; dy != 2 ; ++dy)
+                {
+                    for (int dx = 0 ; dx != 2 ; ++dx)
+                        sum += pixels[((2 * y + dy) * square + 2 * x + dx) * 4 + c];
+                }
+                rgb[((size - 1 - y) * size + x) * 3 + c] = (unsigned char) ((sum + 2) / 4);
+            }
+        }
+    }
+    return true;
 }

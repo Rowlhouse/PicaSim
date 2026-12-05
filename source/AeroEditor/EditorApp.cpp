@@ -23,6 +23,7 @@
 
 #include "tinyxml.h"
 #include "stb_image_write.h"
+#include "Texture.h"
 
 #include <SDL.h>
 #include <algorithm>
@@ -41,6 +42,7 @@ const char* ANALYSIS_WINDOW = "Analysis";
 const char* TRIM_WINDOW = "Trim";
 const char* GLIDE_WINDOW = "Glide Polar";
 const char* PROBLEMS_WINDOW = "Problems";
+const char* THUMBNAIL_WINDOW = "Make Thumbnail";
 
 #define UNKNOWN_COLOUR (GetThemeColours().mWarning)
 #define NOT_USED_COLOUR (GetThemeColours().mNotUsed)
@@ -49,6 +51,52 @@ const char* PROBLEMS_WINDOW = "Problems";
 bool EndsWith(const std::string& s, const std::string& suffix)
 {
     return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+//======================================================================================================================
+/// PicaSim's thumbnails have a bevel, so they look raised: the top and left edges are lighter and the bottom and
+/// right edges darker, fading out over a few pixels, and meeting on the diagonals at the corners
+const float BEVEL_WIDTH = 8.0f / 256.0f;  ///< As a fraction of the thumbnail's size
+const float BEVEL_STRENGTH = 0.3f;        ///< How far towards white or black the very edge goes
+
+//======================================================================================================================
+void AddBevel(std::vector<unsigned char>& rgb, int size)
+{
+    const float width = size * BEVEL_WIDTH;
+    for (int y = 0 ; y != size ; ++y)
+    {
+        for (int x = 0 ; x != size ; ++x)
+        {
+            const float toLight = std::min(x, y) + 0.5f;
+            const float toDark = std::min(size - 1 - x, size - 1 - y) + 0.5f;
+            const float distance = std::min(toLight, toDark);
+            if (distance >= width)
+                continue;
+            const float amount = BEVEL_STRENGTH * (1.0f - distance / width);
+            for (int c = 0 ; c != 3 ; ++c)
+            {
+                unsigned char& value = rgb[(y * size + x) * 3 + c];
+                const float v = value;
+                value = (unsigned char) lroundf(toLight < toDark ? v + (255.0f - v) * amount : v * (1.0f - amount));
+            }
+        }
+    }
+}
+
+//======================================================================================================================
+/// The bevel drawn over a picture on screen, near enough, for showing what a thumbnail will look like
+void DrawBevel(const ImVec2& min, const ImVec2& max)
+{
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const float width = (max.x - min.x) * BEVEL_WIDTH;
+    const ImU32 light = IM_COL32(255, 255, 255, (int) (255 * BEVEL_STRENGTH));
+    const ImU32 dark = IM_COL32(0, 0, 0, (int) (255 * BEVEL_STRENGTH));
+    const ImU32 none = IM_COL32(0, 0, 0, 0);
+    const ImU32 noLight = IM_COL32(255, 255, 255, 0);
+    drawList->AddRectFilledMultiColor(min, ImVec2(max.x, min.y + width), light, light, noLight, noLight);
+    drawList->AddRectFilledMultiColor(min, ImVec2(min.x + width, max.y), light, noLight, noLight, light);
+    drawList->AddRectFilledMultiColor(ImVec2(min.x, max.y - width), max, none, none, dark, dark);
+    drawList->AddRectFilledMultiColor(ImVec2(max.x - width, min.y), max, none, dark, dark, none);
 }
 
 //======================================================================================================================
@@ -726,6 +774,7 @@ void EditorApp::Frame()
     mHelpSetting = nullptr;
     DrawOutline();
     DrawDetails();
+    mView.SetThumbnailFrame(mShowThumbnailWindow && mDocument.IsOpen());
     DrawView();
     DrawSummary();
     DrawControls();
@@ -736,6 +785,7 @@ void EditorApp::Frame()
     DrawHelp();
     DrawOpenWindow();
     DrawSaveAsPopup();
+    DrawThumbnailWindow();
     DrawUnsavedPopup();
     DrawMessagePopup();
     mKeys.DrawWindow(&mShowKeyBindings);
@@ -1017,6 +1067,9 @@ void EditorApp::DrawMenuBar()
         if (ImGui::MenuItem("Save As...", nullptr, false, mDocument.IsOpen()))
             OpenSaveAs();
         ImGui::SetItemTooltip("Saves a copy as a new user or supplied aeroplane, and carries on editing the copy");
+        if (ImGui::MenuItem("Make Thumbnail...", nullptr, false, mDocument.IsOpen()))
+            OpenThumbnailWindow();
+        ImGui::SetItemTooltip("Saves a picture from the 3D view to show when choosing the aeroplane in PicaSim");
         ImGui::Separator();
         if (ImGui::MenuItem("Close", nullptr, false, mDocument.IsOpen()))
             RequestAction(PENDING_CLOSE);
@@ -2110,6 +2163,202 @@ bool EditorApp::SaveOrAskForName()
         return false;
     }
     return true;
+}
+
+//======================================================================================================================
+void EditorApp::OpenThumbnailWindow()
+{
+    if (mShowThumbnailWindow)
+    {
+        ImGui::SetWindowFocus(THUMBNAIL_WINDOW);
+        return;
+    }
+    mShowThumbnailWindow = true;
+
+    // Named after the settings file, as PicaSim's own thumbnails are, and kept with the supplied thumbnails for a
+    // supplied aeroplane
+    std::string name = mDocument.GetAeroplaneName();
+    const std::string& settingsPath = mDocument.GetSettingsPath();
+    if (mDocument.HasSettings())
+    {
+        size_t slash = settingsPath.find_last_of("/\\");
+        name = settingsPath.substr(slash == std::string::npos ? 0 : slash + 1);
+        if (EndsWith(Lower(name), ".xml"))
+            name.resize(name.size() - 4);
+    }
+    snprintf(mThumbnailName, sizeof(mThumbnailName), "%s", name.c_str());
+    mThumbnailSupplied = settingsPath.compare(0, 15, "SystemSettings/") == 0;
+    mThumbnailUseForAeroplane = mDocument.HasSettings();
+}
+
+//======================================================================================================================
+std::string EditorApp::GetThumbnailFile() const
+{
+    return std::string(mThumbnailSupplied ? "SystemSettings/" : "UserSettings/") + "Thumbnails/" + mThumbnailName +
+        ".jpg";
+}
+
+//======================================================================================================================
+void EditorApp::LoadCurrentThumbnail()
+{
+    std::string file;
+    const XmlText& settings = mDocument.GetSettings();
+    int root = settings.FindChild(-1, "AeroplaneSettings");
+    if (root >= 0)
+    {
+        if (const std::string* thumbnail = settings.GetElement(root).GetAttribute("mThumbnail"))
+            file = *thumbnail;
+    }
+    if (file == mCurrentThumbnailFile)
+        return;
+    mCurrentThumbnailFile = file;
+    mCurrentThumbnail.reset();
+    const std::string path = AeroDocument::GetFullPath(file);
+    if (file.empty() || !FileSystem::Exists(path))
+        return;
+    auto texture = std::make_unique<Texture>();
+    if (texture->LoadFromFile(path.c_str()))
+    {
+        texture->Upload();
+        mCurrentThumbnail = std::move(texture);
+    }
+}
+
+//======================================================================================================================
+bool EditorApp::SaveThumbnail(std::string& message)
+{
+    const std::string name = mThumbnailName;
+    if (name.empty() || name.find_first_of("/\\:*?\"<>|") != std::string::npos || name[0] == '.')
+    {
+        message = "The name can't be empty, start with '.', or contain any of / \\ : * ? \" < > |";
+        return false;
+    }
+
+    std::vector<unsigned char> rgb;
+    if (!mView.CaptureThumbnail(THUMBNAIL_SIZE, rgb))
+    {
+        message = "The 3D view needs to be showing to take a thumbnail";
+        return false;
+    }
+
+    AddBevel(rgb, THUMBNAIL_SIZE);
+
+    const std::string file = GetThumbnailFile();
+    if (!mThumbnailSupplied)
+    {
+        FileSystem::MakeDirectory(Platform::GetUserSettingsPath());
+        FileSystem::MakeDirectory(Platform::GetUserSettingsPath() + "Thumbnails");
+    }
+    const std::string path = AeroDocument::GetFullPath(file);
+    if (!stbi_write_jpg(path.c_str(), THUMBNAIL_SIZE, THUMBNAIL_SIZE, 3, rgb.data(), 90))
+    {
+        message = "Couldn't write " + path;
+        return false;
+    }
+    message = "Saved the thumbnail to " + path + ".";
+    // Show the new one as the current one
+    mCurrentThumbnailFile = "\n";
+
+    if (mThumbnailUseForAeroplane && mDocument.HasSettings())
+    {
+        XmlText& settings = mDocument.GetSettings();
+        int root = settings.FindChild(-1, "AeroplaneSettings");
+        const std::string* current = root >= 0 ? settings.GetElement(root).GetAttribute("mThumbnail") : nullptr;
+        if (root >= 0 && (!current || *current != file))
+        {
+            mDocument.BeginEdit();
+            settings.SetAttribute(root, "mThumbnail", file);
+            mDocument.EndEdit();
+            message += " The aeroplane's settings now use it, so save the aeroplane to keep that.";
+        }
+    }
+    return true;
+}
+
+//======================================================================================================================
+void EditorApp::DrawThumbnailWindow()
+{
+    if (!mShowThumbnailWindow)
+        return;
+    if (!mDocument.IsOpen())
+    {
+        mShowThumbnailWindow = false;
+        return;
+    }
+
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(em * 30.0f, 0.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin(THUMBNAIL_WINDOW, &mShowThumbnailWindow))
+    {
+        ImGui::End();
+        return;
+    }
+
+    ImGui::TextWrapped("Arrange the 3D view so the aeroplane sits nicely inside the square, then save. Orbit, pan "
+        "and zoom as usual, and choose the scenery, lighting and how the aeroplane is held from the Options menu. "
+        "Smoke is included if it's shown. The thumbnail is %d pixels square, with a bevel, like PicaSim's others.",
+        THUMBNAIL_SIZE);
+    ImGui::Spacing();
+
+    // What the new one will look like, beside the current one
+    const float previewSize = em * 8.0f;
+    ImVec2 uv0, uv1;
+    if (mView.GetThumbnailFrameUVs(uv0, uv1))
+    {
+        ImGui::BeginGroup();
+        ImGui::TextDisabled("New");
+        ImGui::Image(mView.GetViewTexture(), ImVec2(previewSize, previewSize), uv0, uv1);
+        DrawBevel(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        ImGui::EndGroup();
+    }
+    LoadCurrentThumbnail();
+    if (mCurrentThumbnail)
+    {
+        ImGui::SameLine(0.0f, em);
+        ImGui::BeginGroup();
+        ImGui::TextDisabled("Current");
+        ImGui::Image((ImTextureID) (intptr_t) mCurrentThumbnail->mHWID, ImVec2(previewSize, previewSize));
+        ImGui::EndGroup();
+    }
+    ImGui::Spacing();
+
+    ImGui::SetNextItemWidth(em * 15.0f);
+    ImGui::InputText("Name", mThumbnailName, sizeof(mThumbnailName));
+    int supplied = mThumbnailSupplied ? 1 : 0;
+    ImGui::RadioButton("A user thumbnail", &supplied, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("A supplied thumbnail", &supplied, 1);
+    mThumbnailSupplied = supplied != 0;
+    const std::string file = GetThumbnailFile();
+    const std::string path = AeroDocument::GetFullPath(file);
+    DrawPaths("thumbnail", {{"File", path}});
+
+    ImGui::BeginDisabled(!mDocument.HasSettings());
+    ImGui::Checkbox("Use it as this aeroplane's thumbnail", &mThumbnailUseForAeroplane);
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip(mDocument.HasSettings() ?
+        "Points the aeroplane's settings at it. Save the aeroplane to keep that." :
+        "This aeroplane has no settings file to point at it");
+
+    const bool exists = FileSystem::Exists(path);
+    if (exists)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, UNKNOWN_COLOUR);
+        ImGui::TextWrapped("There's already a thumbnail called %s, which saving replaces.", mThumbnailName);
+        ImGui::PopStyleColor();
+    }
+    ImGui::Spacing();
+    if (ImGui::Button(exists ? "Replace" : "Save"))
+    {
+        std::string message;
+        if (SaveThumbnail(message))
+            mShowThumbnailWindow = false;
+        ShowMessage(message);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel"))
+        mShowThumbnailWindow = false;
+    ImGui::End();
 }
 
 //======================================================================================================================

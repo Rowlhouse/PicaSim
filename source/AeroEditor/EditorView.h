@@ -86,6 +86,15 @@ public:
     /// Stops the camera going below the ground, which matters when there's scenery to hide things
     void SetKeepAboveGround(bool keep) {mKeepAboveGround = keep;}
 
+    /// Shows the square that a thumbnail is taken from
+    void SetThumbnailFrame(bool show) {mShowThumbnailFrame = show;}
+    /// The picture of the view, and where the thumbnail's square is in it, for showing it elsewhere
+    ImTextureID GetViewTexture() const;
+    bool GetThumbnailFrameUVs(ImVec2& uv0, ImVec2& uv1) const;
+    /// Draws what's in the square as a picture size pixels across, as rows of RGB from the top. Returns false if
+    /// the view hasn't been drawn yet.
+    bool CaptureThumbnail(int size, std::vector<unsigned char>& rgb);
+
     /// Reads one line of the saved settings, returning false if it isn't one of the view's
     bool ReadSetting(const char* line);
     /// Puts the view's options (what's shown, and local or world axes) back to their defaults
@@ -98,6 +107,10 @@ private:
     void DrawToolbar(float airflowSpeed, const Vector3& aeroplaneCentre, float aeroplaneSize, bool selected,
                      const GizmoTarget& gizmo, bool& rebuild);
     void Render(int width, int height);
+    /// Draws the view into a frame buffer of this size
+    void RenderInto(FrameBufferObject& frameBuffer, int renderWidth, int renderHeight, float lineWidth);
+    /// The side of the thumbnail's square, in the pixels the view is shown at
+    float GetThumbnailFrameSize() const;
     void Navigate(bool imageHovered, float aeroplaneSize);
     void DrawGizmo(GizmoTarget& gizmo, const ImVec2& imageMin, int width, int height);
     /// The ray from the camera through a point in the picture, from -1 to 1 across and up
@@ -151,6 +164,8 @@ private:
     Vector3 mInertiaBoxHalfSize = Vector3(0, 0, 0);
     bool mSmoothEdges = true;
     bool mKeepAboveGround = false;
+    bool mShowThumbnailFrame = false;
+    static constexpr float THUMBNAIL_FRAME_FRACTION = 0.85f; ///< Of the view's width or height, whichever is less
     float mHeading = 0.0f;
     Vector3 mAirflowDirection = Vector3(-1, 0, 0);
     Tool mTool;

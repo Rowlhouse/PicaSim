@@ -97,6 +97,15 @@ private:
     void DrawProblems();
     void DrawOpenWindow();
     void DrawSaveAsPopup();
+    /// Opens the Make Thumbnail window, or brings it to the front
+    void OpenThumbnailWindow();
+    void DrawThumbnailWindow();
+    /// Where the thumbnail goes, as the settings refer to it
+    std::string GetThumbnailFile() const;
+    /// Takes the thumbnail and saves it, and points the aeroplane's settings at it if asked
+    bool SaveThumbnail(std::string& message);
+    /// Loads the aeroplane's current thumbnail, to show beside the new one
+    void LoadCurrentThumbnail();
     void DrawUnsavedPopup();
     void DrawMessagePopup();
 
@@ -227,6 +236,14 @@ private:
     std::vector<SceneryEntry> mSceneries;
     std::vector<SceneryEntry> mLightings;
     bool mSceneryListsMade = false;
+
+    bool mShowThumbnailWindow = false;
+    char mThumbnailName[128] = {};
+    bool mThumbnailSupplied = false;          ///< Beside the supplied thumbnails, rather than the user's
+    bool mThumbnailUseForAeroplane = true;    ///< Point the aeroplane's settings at the new thumbnail
+    std::unique_ptr<class Texture> mCurrentThumbnail;
+    std::string mCurrentThumbnailFile;        ///< The file mCurrentThumbnail was loaded from
+    static constexpr int THUMBNAIL_SIZE = 256; ///< The size of PicaSim's thumbnails
     std::string mMessage;
     bool mOpenMessagePopup;
     std::string mIniPath;
