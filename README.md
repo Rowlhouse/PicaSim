@@ -8,6 +8,17 @@ I have tried to make sure that credit/licences etc are indicated correctly - ple
 
 Danny Chapman - picasimulator@gmail.com
 
+### AeroEditor
+
+AeroEditor is an editor for PicaSim's aeroplanes. It shows an aeroplane's model and physics parts in 3D, lets you move, rotate and resize the parts, and explains every setting. It also shows how the aeroplane will fly, using PicaSim's own flight model, and can make the thumbnails shown when choosing an aeroplane.
+
+It's included with the desktop downloads, but not on Android or iOS:
+- Windows: the installer adds PicaSim AeroEditor to the Start menu, and AeroEditor.exe is beside PicaSim.exe
+- macOS: the DMG has PicaSim AeroEditor.app, which uses the data in PicaSim.app, so keep them together
+- Linux: run the AppImage with `--aeroeditor`
+
+The settings it edits are described in [docs/AeroplaneXML.md](docs/AeroplaneXML.md).
+
 ### User Data Location
 
 User settings and custom content are stored in platform-specific locations (not in the application directory):
@@ -331,7 +342,7 @@ Option 2: Run Inno Setup directly:
 
 The installer is created at `dist/PicaSim-X.Y.Z-Setup.exe`. Running it will:
 - Install PicaSim to the chosen location (default: `C:\Program Files\PicaSim`)
-- Create Start Menu shortcuts
+- Create Start Menu shortcuts for PicaSim and PicaSim AeroEditor
 - Optionally create a Desktop shortcut
 - Register an uninstaller
 
