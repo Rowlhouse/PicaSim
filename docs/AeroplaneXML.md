@@ -252,7 +252,7 @@ A motor and propeller, or one rotor of a multirotor. The propeller is simulated 
 The thrust acts along the engine's x axis, at its position. The motor drives the propeller towards the throttle setting × `maxRPM`, limited by `maxTorque`.
 
 <details>
-<summary>Settings (45)</summary>
+<summary>Settings (47)</summary>
 
 ### Identity and position
 
@@ -293,7 +293,7 @@ The thrust acts along the engine's x axis, at its position. The motor drives the
 |---|---|---|---|
 | `numBlades` | 2 | | The number of blades. |
 | `radius` | 0.1905 | m | The propeller's radius (half its diameter). The default is a 15 inch propeller. |
-| `pitch` | 0.18 | m | How far the propeller would move forwards in one turn, if it didn't slip. |
+| `pitch` | 0.18 | m | How far the propeller would move forwards in one turn, if it didn't slip. It also sets the twist of the blades, which shapes the shine on the drawn disc. |
 | `bladeChord` | 0.015 | m | The width of each blade. |
 | `numRings` | 4 | | How many rings the propeller disc is split into for the blade calculations. |
 | `CL0` | 0.5 | | The blade section's lift coefficient at zero angle of attack. |
@@ -324,6 +324,8 @@ A propeller can have variable pitch, for 3D flying or for multirotors with colle
 | Attribute | Default | Units | Description |
 |---|---|---|---|
 | `colourX/Y/Z/W` | 0, 0, 0, 0 | | The colour (X, Y, Z) and opacity (W) of the disc drawn for the spinning propeller. With no colour the disc isn't drawn. Opacities around 0.1 to 0.3 look right. |
+| `tipColourX/Y/Z/W` | `colour` | | The colour and opacity of the disc where the blade tips pass, for blades with painted tips. For example a Spitfire's black blades have yellow tips. |
+| `tipLength` | 0 | m | How far in from the edge of the disc the tip colour goes. |
 | `audioFile` | | | The engine sound, as a raw 16 bit mono file. For example `SystemData/Audio/Motor22050Mono.raw`. |
 | `audioSampleRate` | | Hz | The sample rate of the sound file, usually 22050 or 44100. |
 | `audioRadius` | 0 | m | The distance within which the sound is at full volume. Further away it gets quieter with distance. |

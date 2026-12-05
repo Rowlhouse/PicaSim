@@ -229,10 +229,15 @@ Spitfire
       audioMinFreqScale="0.3"
       audioMaxFreqScale="6.0"
 
-      colourX="0.4"
-      colourY="0.4"
-      colourZ="0.4"
+      colourX="0.1"
+      colourY="0.1"
+      colourZ="0.1"
       colourW="0.1"
+      tipColourX="0.9"
+      tipColourY="0.75"
+      tipColourZ="0.1"
+      tipColourW="0.15"
+      tipLength="0.025"
     />
 
     <Fuselage

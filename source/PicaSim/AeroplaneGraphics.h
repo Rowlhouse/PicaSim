@@ -48,11 +48,26 @@ private:
 
     struct PropDisk
     {
-        PropDisk() : mTM(Transform::g_Identity), mRadius(0.0f), mColour(0,0,0,0) {}
-        Transform mTM;
-        float mRadius;
-        Vector4 mColour;
+        Transform mTM = Transform::g_Identity;
+        float mRadius = 0.0f;
+        Vector4 mColour = Vector4(0, 0, 0, 0);    ///< The blades' colour and opacity
+        Vector4 mTipColour = Vector4(0, 0, 0, 0); ///< The colour of the outer mTipLength of the blades
+        float mTipLength = 0.0f;
+        float mPitch = 0.0f;                      ///< How far it would move in a turn, which sets the blades' twist
+        bool mIsVariable = false;                 ///< Variable pitch blades have the same angle all along
         std::string mName;
+
+        /// A point of the disk's mesh, which is made of rings, each one colour
+        struct Vertex
+        {
+            Vector3 mPosition;
+            Vector3 mMove;    ///< The direction a blade moves here, when turning positively about x
+            float mCosBlade;  ///< The blade's angle to the disk, from its twist
+            float mSinBlade;
+            bool mTip;
+        };
+        std::vector<Vertex> mVertices;
+        std::vector<GLushort> mIndices;
     };
 
     struct ControlSurface
@@ -69,6 +84,7 @@ private:
     void RenderBox(const Transform& tm, const Vector3& extents, const Vector3& colourTop, const Vector3& colourSides,
         const Vector3& colourFront, const Vector3& colourBottom, int renderLevel);
     void RenderUpdatePropDisks(Viewport* viewport, int renderLevel);
+    static void BuildPropDiskMesh(PropDisk& propDisk);
     void RenderUpdate3DS(Viewport* viewport, int renderLevel, RenderModel::Parts parts);
     void RenderDebug(Viewport* viewport, int renderLevel);
     Aeroplane* mAeroplane;
@@ -86,8 +102,8 @@ private:
 
     RenderModel mRenderModel;
 
-    static const int mNumPropDiskPoints = 16;
-    static GLfloat mPropDiskPoints[mNumPropDiskPoints * 2];
+    /// The disk vertices being drawn: position, normal and colour
+    std::vector<GLfloat> mPropDiskDrawVertices;
 
     float mLastGraphPointTime;
 

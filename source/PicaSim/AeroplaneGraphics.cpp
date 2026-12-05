@@ -12,7 +12,7 @@
 #include "tinyxml.h"
 #include "SimHost.h"
 
-GLfloat AeroplaneGraphics::mPropDiskPoints[mNumPropDiskPoints * 2];
+#include <algorithm>
 
 //======================================================================================================================
 void AeroplaneGraphics::Box::SetWingColours()
@@ -225,9 +225,11 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
         mPropDisks.push_back(PropDisk());
         PropDisk& propDisk = mPropDisks.back();
 
-        // Default values
+        // Default values. The pitch default is the same as the physics uses.
         propDisk.mRadius = 0.0f;
         propDisk.mColour = Vector4(1,1,1,0.1f);
+        propDisk.mPitch = 0.18f;
+        TiXmlElement* copiedElement = 0;
         Vector3 enginePosition(0,0,0);
         Vector3 engineRotation(0,0,0);
         float roll = 0, pitch = 0, yaw = 0;
@@ -244,7 +246,11 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
                 const std::string name = readStringFromXML(engineElementToCopy, "name");
                 if (name == copy)
                 {
+                    copiedElement = engineElementToCopy;
                     readFromXML(engineElementToCopy, "radius", propDisk.mRadius);
+                    readFromXML(engineElementToCopy, "tipLength", propDisk.mTipLength);
+                    readFromXML(engineElementToCopy, "pitch", propDisk.mPitch);
+                    readFromXML(engineElementToCopy, "isVariable", propDisk.mIsVariable);
                     readFromXML(engineElementToCopy, "colour", propDisk.mColour);
                     readFromXML(engineElementToCopy, "position", enginePosition);
                     readFromXML(engineElementToCopy, "rotation", engineRotation);
@@ -260,6 +266,13 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
         propDisk.mName = readStringFromXML(propDiskElement, "name");
         readFromXML(propDiskElement, "radius", propDisk.mRadius);
         readFromXML(propDiskElement, "colour", propDisk.mColour);
+        readFromXML(propDiskElement, "tipLength", propDisk.mTipLength);
+        readFromXML(propDiskElement, "pitch", propDisk.mPitch);
+        readFromXML(propDiskElement, "isVariable", propDisk.mIsVariable);
+        // The tips are the same colour as the rest of the blades unless they're given their own
+        propDisk.mTipColour = propDisk.mColour;
+        readFromXML(copiedElement, "tipColour", propDisk.mTipColour);
+        readFromXML(propDiskElement, "tipColour", propDisk.mTipColour);
         readFromXML(propDiskElement, "position", enginePosition);
         readFromXML(propDiskElement, "rotation", engineRotation);
         readFromXML(propDiskElement, "roll", roll);
@@ -268,7 +281,10 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
 
         // Apply scaling and compute transform
         propDisk.mRadius *= as.mSizeScale;
+        propDisk.mTipLength *= as.mSizeScale;
+        propDisk.mPitch *= as.mSizeScale;
         enginePosition *= as.mSizeScale;
+        BuildPropDiskMesh(propDisk);
         ApplyRollPitchYawToRotationDegrees(roll, pitch, yaw, engineRotation);
 
         float angle = DegreesToRadians(engineRotation.GetLength());
@@ -457,14 +473,6 @@ void AeroplaneGraphics::Init(TiXmlDocument& aeroplaneDoc, Aeroplane* aeroplane)
                 cs.mHingePoint2 += offset;
             }
         }
-    }
-
-    for (int i = 0 ; i != mNumPropDiskPoints ; ++i)
-    {
-        int j = i * 2;
-        float angle = (2.0f * PI * i) / mNumPropDiskPoints;
-        mPropDiskPoints[j] = FastSin(angle);
-        mPropDiskPoints[j+1] = FastCos(angle);
     }
 
     for (int i = 0 ; i != AeroplaneSettings::MAX_NUM_SMOKES_PER_PLANE ; ++i)
@@ -1021,6 +1029,65 @@ void AeroplaneGraphics::RenderBox(const Transform& tm, const Vector3& extents, c
 }
 
 //======================================================================================================================
+void AeroplaneGraphics::BuildPropDiskMesh(PropDisk& propDisk)
+{
+    propDisk.mVertices.clear();
+    propDisk.mIndices.clear();
+    const float radius = propDisk.mRadius;
+    if (radius <= 0.0f)
+        return;
+
+    // Rings, closer together near the hub where the blades twist the most, and one where the tips start, so that
+    // they have a sharp edge
+    std::vector<float> radii = {0.0f, 0.1f, 0.2f, 0.3f, 0.45f, 0.6f, 0.75f, 0.9f, 1.0f};
+    for (float& r : radii)
+        r *= radius;
+    const float tipStart = radius - propDisk.mTipLength;
+    const bool hasTip = propDisk.mTipLength > 0.0f;
+    if (hasTip && tipStart > 0.0f)
+        radii.push_back(tipStart);
+    std::sort(radii.begin(), radii.end());
+    radii.erase(std::unique(radii.begin(), radii.end(),
+        [radius](float a, float b) {return b - a < radius * 0.01f;}), radii.end());
+
+    // Each band between two rings has its own vertices, so the colour can change sharply from one band to the next
+    const int numSegments = 48;
+    for (size_t iBand = 0 ; iBand + 1 < radii.size() ; ++iBand)
+    {
+        const float r0 = radii[iBand];
+        const float r1 = radii[iBand + 1];
+        const bool tip = hasTip && 0.5f * (r0 + r1) > tipStart;
+        const GLushort first = (GLushort) propDisk.mVertices.size();
+        for (int iSegment = 0 ; iSegment <= numSegments ; ++iSegment)
+        {
+            const float angle = (2.0f * PI * iSegment) / numSegments;
+            const float s = sinf(angle);
+            const float c = cosf(angle);
+            for (float r : {r0, r1})
+            {
+                // The blade's angle to the disk, as the physics works it out. A variable pitch propeller has the
+                // same angle all along, set at the tip.
+                const float bladeAngle = atan2f(propDisk.mPitch, 2.0f * PI * (propDisk.mIsVariable ? radius : r));
+                PropDisk::Vertex vertex;
+                vertex.mPosition = Vector3(0.0f, r * s, r * c);
+                vertex.mMove = Vector3(0.0f, -c, s);
+                vertex.mCosBlade = cosf(bladeAngle);
+                vertex.mSinBlade = sinf(bladeAngle);
+                vertex.mTip = tip;
+                propDisk.mVertices.push_back(vertex);
+            }
+        }
+        for (int iSegment = 0 ; iSegment != numSegments ; ++iSegment)
+        {
+            const GLushort inner = (GLushort) (first + 2 * iSegment);
+            const GLushort indices[] = {inner, (GLushort) (inner + 1), (GLushort) (inner + 2),
+                (GLushort) (inner + 2), (GLushort) (inner + 1), (GLushort) (inner + 3)};
+            propDisk.mIndices.insert(propDisk.mIndices.end(), indices, indices + 6);
+        }
+    }
+}
+
+//======================================================================================================================
 void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLevel)
 {
     TRACE_METHOD_ONLY(ONCE_2);
@@ -1029,30 +1096,33 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     DisableDepthMask disableDepthMask;
 
-    const Options& options = SimHost::Get().GetSettings().mOptions;
     const ModelShader* modelShader = (ModelShader*) ShaderManager::GetInstance().GetShader(SHADER_MODEL);
-
-    float specularAmount = 0.5f;
-    float specularExponent = 10.0f;
     modelShader->Use();
 
+    // The highlight is broad, as it's the blades' shine smeared round as they turn
+    const float specularAmount = 1.0f;
+    const float specularExponent = 60.0f;
     glUniform1f(modelShader->u_specularAmount, specularAmount);
     glUniform1f(modelShader->u_specularExponent, specularExponent);
 
     glDisableVertexAttribArray(modelShader->a_normal);
-
     glEnableVertexAttribArray(modelShader->a_position);
     glDisableVertexAttribArray(modelShader->a_colour);
 
     esSetLighting(modelShader->lightShaderInfo);
 
+    const bool shadow = renderLevel == RENDER_LEVEL_TERRAIN_SHADOW;
+    const float shadowColour = ClampToRange(1.0f - mShadowAmount, 0.0f, 1.0f);
+    const Vector3 cameraPosition = viewport->GetCamera()->GetTransform().GetTrans();
     Transform aeroplaneTM = mAeroplane->GetTransform();
 
     for (PropDisks::iterator it = mPropDisks.begin() ; it != mPropDisks.end() ; ++it)
     {
         const PropDisk& propDisk = *it;
-        float opacity = 1.0f;
+        if (propDisk.mIndices.empty())
+            continue;
 
+        float opacity = 1.0f;
         if (mAeroplane->GetPhysics())
         {
             const Engine* engine = mAeroplane->GetPhysics()->GetEngine(propDisk.mName);
@@ -1065,42 +1135,95 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
                 opacity = ClampToRange(graphicsAngle / DegreesToRadians(360.0f), 0.0f, 1.0f);
             }
         }
-
-        GLfloat diskPoints[mNumPropDiskPoints * 3];
-        for (int i = 0 ; i != mNumPropDiskPoints ; ++i)
-        {
-            int j = i * 3;
-            int k = i * 2;
-            diskPoints[j  ] = 0.0f;
-            diskPoints[j+1] = propDisk.mRadius * mPropDiskPoints[k];
-            diskPoints[j+2] = propDisk.mRadius * mPropDiskPoints[k+1];
-        }
+        if (opacity <= 0.0f)
+            continue;
 
         Transform tm = propDisk.mTM * aeroplaneTM;
 
-        esPushMatrix();
+        // The blades' faces are tilted by their twist, so their normals lean back against the way they're going.
+        // From behind the disk, it's the back faces that are seen, which face the other way.
+        const float facing = (cameraPosition - tm.GetTrans()).Dot(tm.RowX()) >= 0.0f ? 1.0f : -1.0f;
 
+        // The camera and the sun in the disk's own space, for the shine
+        const Vector3 toCamera = cameraPosition - tm.GetTrans();
+        const Vector3 cameraLocal(toCamera.Dot(tm.RowX()), toCamera.Dot(tm.RowY()), toCamera.Dot(tm.RowZ()));
+        const Vector3 toSun = -RenderManager::GetInstance().GetLightingDirection().GetNormalised();
+        const Vector3 sunLocal(toSun.Dot(tm.RowX()), toSun.Dot(tm.RowY()), toSun.Dot(tm.RowZ()));
+        // The blades are curved across their chord, so their faces lean over a range of angles around the twist
+        const float bladeCurve = DegreesToRadians(20.0f);
+
+        // Position, normal, colour and the normal for the shine, for each vertex
+        const int stride = 13;
+        mPropDiskDrawVertices.resize(propDisk.mVertices.size() * stride);
+        GLfloat* data = mPropDiskDrawVertices.data();
+        for (const PropDisk::Vertex& vertex : propDisk.mVertices)
+        {
+            Vector3 normal = (Vector3(vertex.mCosBlade, 0.0f, 0.0f) - vertex.mMove * vertex.mSinBlade) * facing;
+
+            // The shine comes from the part of the blade that best reflects the sun to the camera. That's the blade
+            // angle that best faces halfway between the two, if the blade's curve reaches it. Seen over the whole
+            // disk, the shine follows the twist.
+            const Vector3 halfway = GetSafeNormalised(sunLocal + GetSafeNormalised(cameraLocal - vertex.mPosition));
+            const float along = halfway.x * facing;
+            const float across = halfway.Dot(vertex.mMove) * facing;
+            const float bladeAngle = atan2f(vertex.mSinBlade, vertex.mCosBlade);
+            const float bestAngle = atan2f(-across, along);
+            const float shineAngle = bladeAngle +
+                ClampToRange(WrapToRange(bestAngle - bladeAngle, -PI, PI), -bladeCurve, bladeCurve);
+            const Vector3 shineNormal =
+                (Vector3(cosf(shineAngle), 0.0f, 0.0f) - vertex.mMove * sinf(shineAngle)) * facing;
+
+            // In the shadow, the disk is the shadow's colour, as thin as the disk is, so it darkens like the rest of
+            // the shadow and blends with the faded propeller's shadow
+            Vector4 colour = vertex.mTip ? propDisk.mTipColour : propDisk.mColour;
+            colour.w *= opacity;
+            if (shadow)
+                colour = Vector4(shadowColour, shadowColour, shadowColour, colour.w);
+            data[0] = vertex.mPosition.x; data[1] = vertex.mPosition.y; data[2] = vertex.mPosition.z;
+            data[3] = normal.x; data[4] = normal.y; data[5] = normal.z;
+            data[6] = colour.x; data[7] = colour.y; data[8] = colour.z; data[9] = colour.w;
+            data[10] = shineNormal.x; data[11] = shineNormal.y; data[12] = shineNormal.z;
+            data += stride;
+        }
+        const GLfloat* vertices = mPropDiskDrawVertices.data();
+        const GLsizei strideBytes = stride * sizeof(GLfloat);
+
+        esPushMatrix();
         GLMat44 glTM;
         ConvertTransformToGLMat44(tm, glTM);
         esMultMatrixf(&glTM[0][0]);
-
-        glVertexAttribPointer(modelShader->a_position, 3, GL_FLOAT, GL_FALSE, 0, (GLvoid*) diskPoints);
-        glVertexAttrib3f(modelShader->a_normal, 0.0f, 0, 0.0f);
-
-        // In the shadow, the disk is the shadow's colour, as thin as the disk is, so it darkens like the rest of
-        // the shadow and blends with the faded propeller's shadow
-        Vector4 diskColour = propDisk.mColour;
-        diskColour.w *= opacity;
-        if (renderLevel == RENDER_LEVEL_TERRAIN_SHADOW)
-        {
-            float c = ClampToRange(1.0f - mShadowAmount, 0.0f, 1.0f);
-            diskColour = Vector4(c, c, c, diskColour.w);
-        }
-
-        glVertexAttrib4f(modelShader->a_colour, diskColour.x, diskColour.y, diskColour.z, diskColour.w);
-
         esSetModelViewProjectionAndNormalMatrix(modelShader->u_mvpMatrix, modelShader->u_normalMatrix, modelShader->u_mvMatrix);
-        glDrawArrays(GL_TRIANGLE_FAN, 0, mNumPropDiskPoints);
+
+        // The colour, lit like the blades (but without the shine, which is added next). The shadow is just its colour.
+        glVertexAttribPointer(modelShader->a_position, 3, GL_FLOAT, GL_FALSE, strideBytes, vertices);
+        glVertexAttribPointer(modelShader->a_colour, 4, GL_FLOAT, GL_FALSE, strideBytes, vertices + 6);
+        glEnableVertexAttribArray(modelShader->a_colour);
+        if (shadow)
+        {
+            glVertexAttrib3f(modelShader->a_normal, 0.0f, 0.0f, 0.0f);
+        }
+        else
+        {
+            glVertexAttribPointer(modelShader->a_normal, 3, GL_FLOAT, GL_FALSE, strideBytes, vertices + 3);
+            glEnableVertexAttribArray(modelShader->a_normal);
+        }
+        glUniform1f(modelShader->u_specularAmount, 0.0f);
+        glDrawElements(GL_TRIANGLES, (GLsizei) propDisk.mIndices.size(), GL_UNSIGNED_SHORT, propDisk.mIndices.data());
+        glDisableVertexAttribArray(modelShader->a_colour);
+        glUniform1f(modelShader->u_specularAmount, specularAmount);
+
+        // Then the shine, added on top. With a black colour only the specular light is left, and it's as strong as
+        // the disk is solid.
+        const float shine = Minimum(2.0f * Maximum(propDisk.mColour.w, propDisk.mTipColour.w), 1.0f) * opacity;
+        if (!shadow && shine > 0.0f)
+        {
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            glVertexAttribPointer(modelShader->a_normal, 3, GL_FLOAT, GL_FALSE, strideBytes, vertices + 10);
+            glVertexAttrib4f(modelShader->a_colour, 0.0f, 0.0f, 0.0f, shine);
+            glDrawElements(GL_TRIANGLES, (GLsizei) propDisk.mIndices.size(), GL_UNSIGNED_SHORT, propDisk.mIndices.data());
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        glDisableVertexAttribArray(modelShader->a_normal);
 
         esPopMatrix();
     }
