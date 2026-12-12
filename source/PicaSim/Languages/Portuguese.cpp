@@ -185,6 +185,8 @@ void InitStringsPT(const char** txt)
   txt[PS_ANTIALIASING_2X] = "2x";
   txt[PS_ANTIALIASING_4X] = "4x";
   txt[PS_ANTIALIASING_8X] = "8x";
+  txt[PS_MAXFRAMERATE] = "Taxa máxima de fotogramas";
+  txt[PS_MAXFRAMERATE_NOLIMIT] = "Sem limite (frequência do ecrã)";
   txt[PS_REQUIRESRESTART] = "Requer reinício";
   txt[PS_MISCSETTINGS] = "Configurações várias";
   txt[PS_USEBACKBUTTON] = "Utilize o botão anterior para sair";

@@ -38,8 +38,7 @@
 #endif
 
 //======================================================================================================================
-// Attempt to lock to a 60 frames per second
-#define MS_PER_FRAME (1000 / 60)
+// Attempt to lock to a constant frame rate, set by Options::mMaxFrameRate (60 by default, 0 for no limit)
 #define CAP_FRAME_RATE
 
 //======================================================================================================================
@@ -693,10 +692,13 @@ SelectPlane:
                     if (!inVRFrame)
 #endif
                     {
-                        // Attempt constant frame rate
-                        while ((Timer::GetMilliseconds() - currentTimeMs) < MS_PER_FRAME)
+                        // Attempt constant frame rate. Read every frame so a change in the settings applies at once.
+                        // With no limit, vsync still paces frames to the display.
+                        int maxFrameRate = gameSettings.mOptions.mMaxFrameRate;
+                        int64 msPerFrame = maxFrameRate > 0 ? 1000 / maxFrameRate : 0;
+                        while ((Timer::GetMilliseconds() - currentTimeMs) < msPerFrame)
                         {
-                            int32 yield = (int32) (MS_PER_FRAME - (Timer::GetMilliseconds() - currentTimeMs));
+                            int32 yield = (int32) (msPerFrame - (Timer::GetMilliseconds() - currentTimeMs));
                             if (yield<0)
                                 break;
                             else if (yield < 2)

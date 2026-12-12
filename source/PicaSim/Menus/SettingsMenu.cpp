@@ -791,6 +791,25 @@ void SettingsMenu::RenderOptions1Tab()
             SettingsWidgets::SliderInt(TXT(PS_TERRAINTEXTUREDETAIL), options.mBasicTextureDetail, 8, 10);
             SettingsWidgets::SliderInt(TXT(PS_MAXSKYBOXDETAIL), options.mMaxSkyboxDetail, 1, 2);
 
+            // Maximum frame rate - applies straight away. 0 means no limit (vsync still paces to the display)
+            static const int frameRateValues[] = { 30, 60, 90, 120, 144, 165, 240, 0 };
+            const char* frameRateDescs[] = { "30", "60", "90", "120", "144", "165", "240", TXT(PS_MAXFRAMERATE_NOLIMIT) };
+            const int numFrameRates = sizeof(frameRateValues) / sizeof(frameRateValues[0]);
+            int frameRateIndex = 1;
+            for (int i = 0; i < numFrameRates; ++i)
+            {
+                // Show the exact value, or the nearest one for a value set by hand in settings.xml
+                if (frameRateValues[i] == options.mMaxFrameRate ||
+                    (options.mMaxFrameRate > 0 && frameRateValues[i] > 0 &&
+                     abs(frameRateValues[i] - options.mMaxFrameRate) <
+                     abs(frameRateValues[frameRateIndex] - options.mMaxFrameRate)))
+                {
+                    frameRateIndex = i;
+                }
+            }
+            if (SettingsWidgets::Combo(TXT(PS_MAXFRAMERATE), frameRateIndex, frameRateDescs, numFrameRates))
+                options.mMaxFrameRate = frameRateValues[frameRateIndex];
+
             // Anti-aliasing (MSAA) - requires restart
             static const char* msaaDescs[] = { TXT(PS_NONE), TXT(PS_ANTIALIASING_2X), TXT(PS_ANTIALIASING_4X), TXT(PS_ANTIALIASING_8X) };
             static const int msaaValues[] = { 0, 2, 4, 8 };

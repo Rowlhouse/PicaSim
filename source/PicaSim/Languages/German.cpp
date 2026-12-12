@@ -187,6 +187,8 @@ void InitStringsDE(const char** txt)
   txt[PS_ANTIALIASING_2X] = "2x";
   txt[PS_ANTIALIASING_4X] = "4x";
   txt[PS_ANTIALIASING_8X] = "8x";
+  txt[PS_MAXFRAMERATE] = "Maximale Bildrate";
+  txt[PS_MAXFRAMERATE_NOLIMIT] = "Keine Begrenzung (Bildwiederholrate des Bildschirms)";
   txt[PS_REQUIRESRESTART] = "Neustart erforderlich";
   txt[PS_MISCSETTINGS] = "Verschiedene Einstellungen";
   txt[PS_USEBACKBUTTON] = "Benutze Zurrück-Button zum Schließen";

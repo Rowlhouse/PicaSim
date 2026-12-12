@@ -328,6 +328,7 @@ Options::Options() :
     mBasicTextureDetail(9),
     mMaxSkyboxDetail(2),
     mMSAASamples(4),
+    mMaxFrameRate(60),
     mEnableSmoke(true),
     mSmokeQuality(1.0f)
 {
@@ -480,6 +481,7 @@ bool Options::WriteToDoc(TiXmlDocument& doc) const
     WRITE_ATTRIBUTE(mBasicTextureDetail);
     WRITE_ATTRIBUTE(mMaxSkyboxDetail);
     WRITE_ATTRIBUTE(mMSAASamples);
+    WRITE_ATTRIBUTE(mMaxFrameRate);
     WRITE_ATTRIBUTE(mFrameworkSettings.mLogLevel);
     WRITE_ATTRIBUTE(mEnableSmoke);
     WRITE_DOUBLE_ATTRIBUTE(mSmokeQuality);
@@ -617,6 +619,9 @@ bool Options::ReadFromDoc(TiXmlDocument& doc, bool readAll)
     READ_ATTRIBUTE(mBasicTextureDetail);
     READ_ATTRIBUTE(mMaxSkyboxDetail);
     READ_ATTRIBUTE(mMSAASamples);
+    READ_ATTRIBUTE(mMaxFrameRate);
+    if (mMaxFrameRate < 0)
+        mMaxFrameRate = 0;
     READ_ATTRIBUTE(mFrameworkSettings.mLogLevel);
     SetTraceLevel(mFrameworkSettings.mLogLevel);
     READ_ATTRIBUTE(mEnableSmoke);

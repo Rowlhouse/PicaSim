@@ -407,6 +407,7 @@ struct Options : public Settings
     int mBasicTextureDetail; /// texture size is 2^mBasicTextureDetail
     int mMaxSkyboxDetail;
     int mMSAASamples; /// 0=off, 2=2x, 4=4x, 8=8x - requires restart
+    int mMaxFrameRate; /// frames per second, 0 = no limit (vsync still applies)
 
     bool mEnableSmoke;
     float mSmokeQuality;
