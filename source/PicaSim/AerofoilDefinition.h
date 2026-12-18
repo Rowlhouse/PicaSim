@@ -48,6 +48,7 @@ private:
         const AerofoilConfiguration& configuration,
         const AerofoilControl& control,
         const float effectiveAR,
+        const float freeAirAR,
         float speedSq,
         float angleOfAttack, 
         float& CL, float& CD, float& CM, float& flying) const;
@@ -57,14 +58,16 @@ private:
         const AerofoilParameters& parameters,
         const AerofoilControl& control,
         float angleOfAttack,
-        float speedSq) const;
+        float speedSq,
+        float freeAirAR) const;
 
     void DrawAerofoilPolar(
         const AerofoilConfiguration& configuration, 
         const AerofoilParameters& parameters,
         const AerofoilControl& control,
         float angleOfAttack,
-        float speedSq) const;
+        float speedSq,
+        float freeAirAR) const;
 
     typedef std::map<std::string, AerofoilDefinition*> AerofoilDefinitions;
     typedef std::vector<AerodynamicData> GraphData;
