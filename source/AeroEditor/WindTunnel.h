@@ -84,6 +84,10 @@ private:
 WindTunnelPoint MeasureWindTunnelPoint(Aeroplane& aeroplane, float alpha, float airspeed, float area, float chord,
     int numSteps);
 
+/// The same, but with the aeroplane's origin held this far above the ground, so in ground effect if it's low enough
+WindTunnelPoint MeasureWindTunnelPointNearGround(Aeroplane& aeroplane, float alpha, float airspeed, float area,
+    float chord, int numSteps, float height);
+
 /// Runs the measurement. The aeroplane is left wherever the measurement put it, so the caller needs to put it back.
 WindTunnelResult RunWindTunnel(Aeroplane& aeroplane, const WindTunnelSettings& settings);
 
