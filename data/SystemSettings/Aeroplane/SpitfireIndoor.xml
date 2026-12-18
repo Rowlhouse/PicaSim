@@ -1,7 +1,7 @@
 <?xml version="1.0" ?>
 <AeroplaneSettings mVersion="2"
 
- mType="6"
+ mType="2"
  mAIType="1"
  mName="SystemData/Aeroplanes/Spitfire"
  mThumbnail="SystemSettings/Thumbnails/Spitfire.jpg"

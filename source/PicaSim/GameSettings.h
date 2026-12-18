@@ -614,6 +614,8 @@ struct EnvironmentSettings : public Settings
     // 2 Flat
     // 4 Panoramic
     // 8 3D
+    // 16 User (the scenery menu also puts anything in the user's folder in the User tab)
+    enum TypeBits {TYPE_SLOPE = 1, TYPE_FLAT = 2, TYPE_PANORAMIC = 4, TYPE_3D = 8, TYPE_USER = 16};
     uint32 mType;
     std::string mThumbnail;
     std::string mTitle;
@@ -854,6 +856,8 @@ struct AeroplaneSettings : public Settings
 
     // 1 Glider
     // 2 Powered
+    // 4 User (the aeroplane menu also puts anything in the user's folder in the User tab)
+    enum TypeBits {TYPE_GLIDER = 1, TYPE_POWERED = 2, TYPE_USER = 4};
     uint32 mType;
     enum AIType
     {
