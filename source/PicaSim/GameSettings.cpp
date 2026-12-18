@@ -2627,12 +2627,6 @@ JoystickSettings::JoystickSettings() :
         mJoystickButtonOverrides[i] = JoystickButtonOverride(JoystickButtonOverride::CONTROL_BUTTON_NONE);
     for (size_t i = 0 ; i != JOYSTICK_NUM_CONTROLS ; ++i)
         mJoystickAButtonOverrides[i] = JoystickButtonOverride(JoystickButtonOverride::CONTROL_BUTTON_NONE);
-
-    if (Platform::GetPlatformID() == Platform::PlatformID::Windows)
-    {
-        LoadFromFile("SystemSettings/Joystick/Win10-XBox360.xml", true);
-        UpdateJoystick(0);
-    }
 }
 
 //======================================================================================================================
