@@ -1,3 +1,12 @@
+Version 1.9.1
+- Ground effect: cambered wings now get more lift near the ground, as well as less drag, so aeroplanes float a little more when landing (thanks fossFriend)
+- Add a Maximum frame rate setting to Graphics settings, for smoother flying on high refresh rate displays. It's 60 by default, as before (thanks lewispg228)
+- Aeroplanes and sceneries in your own folders always show in the User tab, even if they were copied from supplied ones
+- The supplied Spitfire Indoor no longer shows in the User tab
+- AeroEditor notices when another program changes the aeroplane it has open, and asks whether to reload it or keep its own version
+- AeroEditor: add --ground-effect, which prints the lift, drag and trim at a range of heights above the ground
+- If you copied your settings from a version before 1.0, check the joystick axes in Settings > Joystick, as the numbering changed for some controllers (thanks lewispg228)
+
 Version 1.9.0
 - Fix the propeller disappearing behind the wing and other parts as it speeds up and fades, which showed most on aeroplanes like the Spitfire whose propeller turns slowly at idle. The turning propeller now shows in the shadow too
 - The propeller disc can show painted tips, like the Spitfire's yellow ones, and has a shine that follows the twist of the blades
