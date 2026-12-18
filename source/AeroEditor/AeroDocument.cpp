@@ -42,10 +42,22 @@ bool StartsWith(const std::string& s, const char* prefix)
 {
     return s.compare(0, std::char_traits<char>::length(prefix), prefix) == 0;
 }
+
+//======================================================================================================================
+/// When the file was last written, or the earliest time if it can't be found
+std::filesystem::file_time_type GetWriteTime(const std::string& path)
+{
+    std::error_code error;
+    std::filesystem::file_time_type time = std::filesystem::last_write_time(std::filesystem::u8path(path), error);
+    return error ? std::filesystem::file_time_type::min() : time;
+}
 }
 
 //======================================================================================================================
-AeroDocument::AeroDocument() : mChangeCount(0)
+AeroDocument::AeroDocument() :
+    mAeroplaneWriteTime(std::filesystem::file_time_type::min()),
+    mSettingsWriteTime(std::filesystem::file_time_type::min()),
+    mChangeCount(0)
 {
 }
 
@@ -129,6 +141,8 @@ bool AeroDocument::Open(const std::string& path, std::string& error)
     mSettingsPath = settingsPath;
     mSavedAeroplane = mAeroplane.GetText();
     mSavedSettings = mSettings.GetText();
+    RememberAeroplaneOnDisk();
+    RememberSettingsOnDisk();
     ++mChangeCount;
     return true;
 }
@@ -142,6 +156,8 @@ void AeroDocument::Close()
     mSettingsPath.clear();
     mSavedAeroplane.clear();
     mSavedSettings.clear();
+    RememberAeroplaneOnDisk();
+    RememberSettingsOnDisk();
     mUndo.clear();
     mRedo.clear();
     mEditStack.clear();
@@ -159,6 +175,7 @@ bool AeroDocument::Save(std::string& error)
             return false;
         }
         mSavedAeroplane = mAeroplane.GetText();
+        RememberAeroplaneOnDisk();
     }
     if (HasSettings() && mSettings.GetText() != mSavedSettings)
     {
@@ -168,6 +185,7 @@ bool AeroDocument::Save(std::string& error)
             return false;
         }
         mSavedSettings = mSettings.GetText();
+        RememberSettingsOnDisk();
     }
     return true;
 }
@@ -230,8 +248,123 @@ bool AeroDocument::SaveAs(const std::string& name, bool supplied, std::string& e
     mSettings = settings;
     mSavedAeroplane = mAeroplane.GetText();
     mSavedSettings = mSettings.GetText();
+    RememberAeroplaneOnDisk();
+    RememberSettingsOnDisk();
     ++mChangeCount;
     return true;
+}
+
+//======================================================================================================================
+void AeroDocument::RememberAeroplaneOnDisk()
+{
+    mDiskAeroplane = mSavedAeroplane;
+    mAeroplaneWriteTime = mAeroplanePath.empty() ?
+        std::filesystem::file_time_type::min() : GetWriteTime(ResolvePath(mAeroplanePath));
+}
+
+//======================================================================================================================
+void AeroDocument::RememberSettingsOnDisk()
+{
+    mDiskSettings = mSavedSettings;
+    mSettingsWriteTime = mSettingsPath.empty() ?
+        std::filesystem::file_time_type::min() : GetWriteTime(ResolvePath(mSettingsPath));
+}
+
+//======================================================================================================================
+bool AeroDocument::CheckChangedOnDisk(std::vector<std::string>& paths)
+{
+    paths.clear();
+    auto check = [&](const std::string& path, std::filesystem::file_time_type& lastWriteTime, std::string& diskText)
+    {
+        if (path.empty())
+            return;
+        const std::string resolved = ResolvePath(path);
+        std::filesystem::file_time_type writeTime = GetWriteTime(resolved);
+        if (writeTime == lastWriteTime)
+            return;
+        // It may be missing for a moment while something replaces it, so look again next time
+        std::string text;
+        if (!ReadTextFile(resolved, text))
+            return;
+        lastWriteTime = writeTime;
+        // Something may write it without changing it
+        if (text == diskText)
+            return;
+        diskText = text;
+        paths.push_back(path);
+    };
+    check(mAeroplanePath, mAeroplaneWriteTime, mDiskAeroplane);
+    check(mSettingsPath, mSettingsWriteTime, mDiskSettings);
+    return !paths.empty();
+}
+
+//======================================================================================================================
+bool AeroDocument::ReloadFromDisk(std::string& error, bool& reopened)
+{
+    reopened = false;
+    if (!IsOpen())
+        return false;
+
+    std::string text;
+    XmlText settings;
+    if (HasSettings())
+    {
+        if (!ReadTextFile(ResolvePath(mSettingsPath), text))
+        {
+            error = "Couldn't read " + mSettingsPath;
+            return false;
+        }
+        if (!settings.Parse(text, error))
+        {
+            error = mSettingsPath + ": " + error;
+            return false;
+        }
+        // If it's now for a different aeroplane, open that instead
+        int root = settings.FindChild(-1, "AeroplaneSettings");
+        const std::string* name = root >= 0 ? settings.GetElement(root).GetAttribute("mName") : nullptr;
+        if (!name || *name + "/Aeroplane.xml" != mAeroplanePath)
+        {
+            const std::string settingsPath = mSettingsPath;
+            reopened = Open(settingsPath, error);
+            return reopened;
+        }
+    }
+
+    XmlText aeroplane;
+    if (!ReadTextFile(ResolvePath(mAeroplanePath), text))
+    {
+        error = "Couldn't read " + mAeroplanePath;
+        return false;
+    }
+    if (!aeroplane.Parse(text, error))
+    {
+        error = mAeroplanePath + ": " + error;
+        return false;
+    }
+    if (aeroplane.FindChild(-1, "Physics") < 0)
+    {
+        error = mAeroplanePath + " doesn't look like an Aeroplane.xml, as it has no Physics element";
+        return false;
+    }
+
+    BeginEdit();
+    mAeroplane = aeroplane;
+    mSettings = settings;
+    EndEdit();
+    mSavedAeroplane = mAeroplane.GetText();
+    mSavedSettings = mSettings.GetText();
+    RememberAeroplaneOnDisk();
+    RememberSettingsOnDisk();
+    ++mChangeCount;
+    return true;
+}
+
+//======================================================================================================================
+void AeroDocument::IgnoreChangedOnDisk()
+{
+    mSavedAeroplane = mDiskAeroplane;
+    mSavedSettings = mDiskSettings;
+    ++mChangeCount;
 }
 
 //======================================================================================================================

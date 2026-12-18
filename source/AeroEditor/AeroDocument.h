@@ -3,6 +3,7 @@
 
 #include "XmlText.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,17 @@ public:
 
     void BeginEdit();
     void EndEdit();
+    /// True between BeginEdit and EndEdit, such as while a part is being dragged
+    bool IsEditing() const {return !mEditStack.empty();}
+
+    /// Checks whether something else has changed the open files since they were opened, saved or last checked, and
+    /// gives the paths of those whose contents are now different. Each change is only reported once.
+    bool CheckChangedOnDisk(std::vector<std::string>& paths);
+    /// Replaces what's open with the files as they are now, as an edit that can be undone. If the settings now point
+    /// to a different aeroplane, that's opened instead (which can't be undone), and reopened is set.
+    bool ReloadFromDisk(std::string& error, bool& reopened);
+    /// Carries on with what's open, which then shows as changed, so that saving replaces the changed files
+    void IgnoreChangedOnDisk();
 
     bool CanUndo() const {return !mUndo.empty();}
     bool CanRedo() const {return !mRedo.empty();}
@@ -83,12 +95,22 @@ private:
     Snapshot TakeSnapshot() const;
     void RestoreSnapshot(const Snapshot& snapshot);
 
+    /// Notes when the files were last written and what's in them, after opening or saving them
+    void RememberAeroplaneOnDisk();
+    void RememberSettingsOnDisk();
+
     std::string mAeroplanePath;
     std::string mSettingsPath;
     XmlText     mAeroplane;
     XmlText     mSettings;
     std::string mSavedAeroplane;
     std::string mSavedSettings;
+
+    // What's in the files, as last seen, and when they were written then, to notice changes made by something else
+    std::string mDiskAeroplane;
+    std::string mDiskSettings;
+    std::filesystem::file_time_type mAeroplaneWriteTime;
+    std::filesystem::file_time_type mSettingsWriteTime;
 
     std::vector<Snapshot> mUndo;
     std::vector<Snapshot> mRedo;

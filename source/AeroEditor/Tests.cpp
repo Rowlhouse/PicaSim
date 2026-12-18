@@ -1,4 +1,5 @@
 #include "Tests.h"
+#include "AeroDocument.h"
 #include "XmlText.h"
 #include "AeroHelp.h"
 #include "Validation.h"
@@ -6,6 +7,7 @@
 #include "tinyxml.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -285,6 +287,92 @@ bool ReadFile(const std::string& file, std::string& text)
     text = ss.str();
     return true;
 }
+
+//======================================================================================================================
+/// Writes the file as another program would, and moves its time on, as file times can be coarse
+void WriteAsAnotherProgram(const std::filesystem::path& path, const std::string& text)
+{
+    std::filesystem::file_time_type before = std::filesystem::last_write_time(path);
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+    }
+    std::filesystem::last_write_time(path, before + std::chrono::seconds(2));
+}
+
+//======================================================================================================================
+/// Checks that AeroDocument notices when something else changes the file it has open, and reloads or ignores it.
+/// Returns the number of failures.
+int TestChangedOnDisk()
+{
+    namespace fs = std::filesystem;
+    int failures = 0;
+    auto expect = [&](bool ok, const char* what)
+    {
+        if (!ok)
+        {
+            printf("FAIL changes on disk: %s\n", what);
+            ++failures;
+        }
+    };
+
+    std::error_code ec;
+    const fs::path folder = fs::temp_directory_path(ec) / "AeroEditorChangedOnDiskTest";
+    fs::remove_all(folder, ec);
+    fs::create_directories(folder, ec);
+    const fs::path file = folder / "Aeroplane.xml";
+    std::string original;
+    if (!ReadFile("SystemData/Aeroplanes/Jackdaw/Aeroplane.xml", original) ||
+        !fs::copy_file("SystemData/Aeroplanes/Jackdaw/Aeroplane.xml", file, ec))
+    {
+        printf("FAIL changes on disk: couldn't set up the test in %s\n", folder.u8string().c_str());
+        return 1;
+    }
+
+    AeroDocument document;
+    std::string error;
+    expect(document.Open(file.u8string(), error), "opening the copy");
+    std::vector<std::string> changed;
+    expect(!document.CheckChangedOnDisk(changed), "a change reported before anything changed");
+
+    // Another program changes it, and it's reported once
+    std::string theirs = original;
+    theirs.insert(theirs.find("<Physics>"), "<!-- Changed by another program -->\n");
+    WriteAsAnotherProgram(file, theirs);
+    expect(document.CheckChangedOnDisk(changed) && changed.size() == 1, "the change wasn't reported");
+    expect(!document.CheckChangedOnDisk(changed), "the change was reported twice");
+
+    // Reloading gives their version, which can be undone
+    bool reopened = true;
+    expect(document.ReloadFromDisk(error, reopened) && !reopened, "reloading");
+    expect(document.GetAeroplane().GetText() == theirs, "reloading didn't give the changed version");
+    expect(!document.IsModified(), "modified after reloading");
+    document.Undo();
+    expect(document.GetAeroplane().GetText() == original, "undo didn't go back to the version before reloading");
+    document.Redo();
+
+    // Writing it without changing it isn't reported
+    WriteAsAnotherProgram(file, theirs);
+    expect(!document.CheckChangedOnDisk(changed), "rewriting it unchanged was reported");
+
+    // Ignoring a change leaves the open version, which then shows as changed, and saving puts it back
+    std::string theirsAgain = theirs;
+    theirsAgain.insert(theirsAgain.find("<Physics>"), "<!-- Changed again -->\n");
+    WriteAsAnotherProgram(file, theirsAgain);
+    expect(document.CheckChangedOnDisk(changed), "the second change wasn't reported");
+    document.IgnoreChangedOnDisk();
+    expect(document.GetAeroplane().GetText() == theirs, "ignoring changed what's open");
+    expect(document.IsModified(), "not modified after ignoring a change");
+    expect(document.Save(error), "saving");
+    std::string saved;
+    expect(ReadFile(file.u8string(), saved) && saved == theirs, "saving didn't put back the open version");
+    expect(!document.CheckChangedOnDisk(changed), "saving was reported as a change by another program");
+
+    document.Close();
+    fs::remove_all(folder, ec);
+    printf("Tested noticing changes on disk: %d failures\n", failures);
+    return failures;
+}
 }
 
 //======================================================================================================================
@@ -321,6 +409,7 @@ int RunXmlTests()
         failures += FileTester(file, text).Run();
     }
     printf("Tested %d files: %d failures\n", (int) files.size(), failures);
+    failures += TestChangedOnDisk();
     return failures == 0 ? 0 : 1;
 }
 

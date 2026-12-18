@@ -751,6 +751,7 @@ void EditorApp::Frame()
         mSelected = -1;
 
     HandleShortcuts();
+    CheckChangedOnDisk();
     DrawMenuBar();
 
     ImGuiID dockspaceID = ImGui::DockSpaceOverViewport();
@@ -787,6 +788,7 @@ void EditorApp::Frame()
     DrawSaveAsPopup();
     DrawThumbnailWindow();
     DrawUnsavedPopup();
+    DrawChangedOnDiskPopup();
     DrawMessagePopup();
     mKeys.DrawWindow(&mShowKeyBindings);
     UpdateWindowTitle();
@@ -2090,12 +2092,7 @@ void EditorApp::OpenFile(const std::string& path)
     std::string error;
     if (mDocument.Open(path, error))
     {
-        mSelected = -1;
-        ControlsPanel::CentreAll(mController);
-        mAnalysis.Reset();
-        mTrim.Reset();
-        mGlide.Reset();
-        mView.ResetChosenModel();
+        ResetAfterOpening();
         mShowOpenWindow = false;
         AddRecentFile(path);
     }
@@ -2103,6 +2100,17 @@ void EditorApp::OpenFile(const std::string& path)
     {
         ShowMessage(error);
     }
+}
+
+//======================================================================================================================
+void EditorApp::ResetAfterOpening()
+{
+    mSelected = -1;
+    ControlsPanel::CentreAll(mController);
+    mAnalysis.Reset();
+    mTrim.Reset();
+    mGlide.Reset();
+    mView.ResetChosenModel();
 }
 
 //======================================================================================================================
@@ -2499,6 +2507,70 @@ void EditorApp::DrawUnsavedPopup()
     {
         ImGui::CloseCurrentPopup();
         mPendingAction = PENDING_NONE;
+    }
+    ImGui::EndPopup();
+}
+
+//======================================================================================================================
+void EditorApp::CheckChangedOnDisk()
+{
+    // Once a second, and not while a part is being dragged or something else is being asked
+    const uint64_t now = SDL_GetTicks64();
+    if (!mDocument.IsOpen() || mDocument.IsEditing() || now < mNextDiskCheckTicks || mOpenChangedOnDiskPopup ||
+        mOpenUnsavedPopup || mOpenMessagePopup || mOpenSaveAsPopup ||
+        ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+        return;
+    mNextDiskCheckTicks = now + 1000;
+    if (mDocument.CheckChangedOnDisk(mChangedOnDisk))
+        mOpenChangedOnDiskPopup = true;
+}
+
+//======================================================================================================================
+void EditorApp::DrawChangedOnDiskPopup()
+{
+    const char* title = "Changed Outside AeroEditor";
+    if (mOpenChangedOnDiskPopup)
+    {
+        ImGui::OpenPopup(title);
+        mOpenChangedOnDiskPopup = false;
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32);
+    ImGui::TextUnformatted(mChangedOnDisk.size() == 1 ? "Another program has changed this file:" :
+        "Another program has changed these files:");
+    for (const std::string& path : mChangedOnDisk)
+        ImGui::BulletText("%s", AeroDocument::GetFullPath(path).c_str());
+    ImGui::Spacing();
+    if (mDocument.IsModified())
+        ImGui::TextUnformatted("You also have changes here that haven't been saved.");
+    ImGui::TextUnformatted("Reload: use the changed version. Undo goes back to this one.");
+    ImGui::TextUnformatted("Ignore: keep this version. Saving it will replace the changed file.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (ImGui::Button("Reload"))
+    {
+        ImGui::CloseCurrentPopup();
+        std::string error;
+        bool reopened = false;
+        if (mDocument.ReloadFromDisk(error, reopened))
+        {
+            // The settings now point to a different aeroplane, so it's as if that was opened
+            if (reopened)
+                ResetAfterOpening();
+        }
+        else
+        {
+            ShowMessage("Couldn't reload it: " + error);
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Ignore"))
+    {
+        ImGui::CloseCurrentPopup();
+        mDocument.IgnoreChangedOnDisk();
     }
     ImGui::EndPopup();
 }

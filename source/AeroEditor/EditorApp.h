@@ -15,6 +15,7 @@
 #include "Validation.h"
 #include "Placement.h"
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -108,6 +109,11 @@ private:
     void LoadCurrentThumbnail();
     void DrawUnsavedPopup();
     void DrawMessagePopup();
+    /// Every so often, checks whether something else has changed the open files, and if so asks what to do
+    void CheckChangedOnDisk();
+    void DrawChangedOnDiskPopup();
+    /// Starts afresh after opening an aeroplane
+    void ResetAfterOpening();
 
     void RequestAction(PendingAction action, const std::string& path = "");
     void DoAction(PendingAction action, const std::string& path);
@@ -246,6 +252,9 @@ private:
     static constexpr int THUMBNAIL_SIZE = 256; ///< The size of PicaSim's thumbnails
     std::string mMessage;
     bool mOpenMessagePopup;
+    uint64_t mNextDiskCheckTicks = 0;         ///< When to next check the open files for changes, from SDL_GetTicks64
+    std::vector<std::string> mChangedOnDisk;  ///< The open files that something else has changed
+    bool mOpenChangedOnDiskPopup = false;
     std::string mIniPath;
     std::string mLastTitle;
 
