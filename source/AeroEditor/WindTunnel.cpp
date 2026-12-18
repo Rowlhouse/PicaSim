@@ -59,12 +59,16 @@ Vector3 GetTunnelPosition(const AeroplanePhysics& physics)
 
 //======================================================================================================================
 /// Holds the aeroplane at this angle of attack in the airflow, lets the wash, servos and propellers settle for
-/// numSteps physics steps, and measures the forces
-WindTunnelPoint MeasureAt(Aeroplane& aeroplane, float alpha, float airspeed, float area, float chord, int numSteps)
+/// numSteps physics steps, and measures the forces. With a height of zero or more, the aeroplane's origin is held
+/// that far above the ground, rather than high enough to be clear of ground effect.
+WindTunnelPoint MeasureAt(Aeroplane& aeroplane, float alpha, float airspeed, float area, float chord, int numSteps,
+    float height = -1.0f)
 {
     StandardAir standardAir(aeroplane);
     AeroplanePhysics* physics = aeroplane.GetPhysics();
-    const Vector3 position = GetTunnelPosition(*physics);
+    Vector3 position = GetTunnelPosition(*physics);
+    if (height >= 0.0f)
+        position.z = Environment::GetInstance().GetTerrain().GetTerrainHeightFast(0.0f, 0.0f, true) + height;
     // The physics runs in steps of this size in the game
     const float deltaTime = 1.0f / 240.0f;
     const float q = 0.5f * aeroplane.GetAirDensity() * airspeed * airspeed;
@@ -108,6 +112,13 @@ WindTunnelPoint MeasureWindTunnelPoint(Aeroplane& aeroplane, float alpha, float 
     int numSteps)
 {
     return MeasureAt(aeroplane, alpha, airspeed, area, chord, numSteps);
+}
+
+//======================================================================================================================
+WindTunnelPoint MeasureWindTunnelPointNearGround(Aeroplane& aeroplane, float alpha, float airspeed, float area,
+    float chord, int numSteps, float height)
+{
+    return MeasureAt(aeroplane, alpha, airspeed, area, chord, numSteps, Maximum(height, 0.0f));
 }
 
 //======================================================================================================================

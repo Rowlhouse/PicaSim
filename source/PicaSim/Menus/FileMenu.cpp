@@ -313,6 +313,10 @@ void FileMenu::LoadFilesFromDirectory(const char* path, bool isUserPath, bool us
                     item.title = as.mTitle;
                     item.info = as.mInfo;
                     item.typeMask = as.mType;
+                    // Aeroplanes in the user's folder are always in the User tab, whatever their settings say (they
+                    // may have been copied from a supplied aeroplane)
+                    if (isUserPath)
+                        item.typeMask |= AeroplaneSettings::TYPE_USER;
                     if (!as.mThumbnail.empty())
                         item.thumbnail = GetCachedTexture(as.mThumbnail, mGameSettings.mOptions.m16BitTextures);
                     break;
@@ -324,6 +328,9 @@ void FileMenu::LoadFilesFromDirectory(const char* path, bool isUserPath, bool us
                     item.title = es.mTitle;
                     item.info = es.mInfo;
                     item.typeMask = es.mType;
+                    // Scenery in the user's folder is always in the User tab, as for aeroplanes
+                    if (isUserPath)
+                        item.typeMask |= EnvironmentSettings::TYPE_USER;
                     if (!es.mThumbnail.empty())
                         item.thumbnail = GetCachedTexture(es.mThumbnail, mGameSettings.mOptions.m16BitTextures);
                     break;

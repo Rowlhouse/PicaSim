@@ -27,6 +27,15 @@ static float GetAspectRatioInSideslip(float aspectRatio, float chord, float beta
 }
 
 //======================================================================================================================
+// Returns the factor by which the lift slope of a finite wing is less than that of the section:
+//   a = a0 / (1 + a0 / (pi * AR * eff))
+static float GetLiftSlopeScale(float aspectRatio)
+{
+    const float CLSlope = 0.1f * 180.0f / PI;
+    return 1.0f / (1.0f + CLSlope / (PI * aspectRatio));
+}
+
+//======================================================================================================================
 AerofoilDefinition* AerofoilDefinition::Create(const char* name)
 {
     AerofoilDefinitions::iterator it = mAerofoilDefinitions.find(name);
@@ -278,9 +287,7 @@ AerofoilDefinition::~AerofoilDefinition()
 //======================================================================================================================
 void AerofoilDefinition::GetGraphData(float& angleOfAttack, float& CL, float& flying, float& turbulentDrag, float effectiveAR) const
 {
-    // a0 / (1 + a0 / (pi * AR * eff) )
-    const float CLSlope = 0.1f * 180.0f / PI;
-    float CLScale = 1.0f / (1.0f + CLSlope / (PI * effectiveAR) );
+    float CLScale = GetLiftSlopeScale(effectiveAR);
     float angleOfAttackScale = ClampToRange(CLScale, 0.3f, 1.0f);
     CLScale = CLScale / angleOfAttackScale;
 
@@ -325,6 +332,7 @@ void AerofoilDefinition::GetFlightData(
     const AerofoilConfiguration& configuration,
     const AerofoilControl& control,
     const float effectiveAR,
+    const float freeAirAR,
     float speedSq,
     float angleOfAttack, 
     float& CL, float& CD, float& CM, float& flying) const
@@ -352,7 +360,18 @@ void AerofoilDefinition::GetFlightData(
     float effectivenessInStall = 0.3f;
     float effectiveness = 1.0f - (1.0f - effectivenessInStall) * (1.0f - f);
 
-    CL += control.mExtraCL * controlFrac * effectiveness;
+    const float extraCL = control.mExtraCL * controlFrac * effectiveness;
+    CL += extraCL;
+
+    // The aspect ratio only scales the angle of attack (in GetGraphData), so the lift at zero angle of attack (from
+    // camber and control surfaces) isn't affected by it. In free air that's left alone, but in ground effect, where
+    // the aspect ratio is increased, that lift should increase by the same ratio as the rest.
+    if (effectiveAR > freeAirAR)
+    {
+        float groundEffectLiftFraction = GetLiftSlopeScale(effectiveAR) / GetLiftSlopeScale(freeAirAR) - 1.0f;
+        float CLAtZeroAngle = Maximum(flying, 0.0f) * mGraphData[0].mCL + extraCL;
+        CL += groundEffectLiftFraction * CLAtZeroAngle;
+    }
 
     // Calculate CD
     // See http://en.wikipedia.org/wiki/Induced_drag so the expected induced fraction is 
@@ -389,7 +408,7 @@ void AerofoilDefinition::GetFlightData(
     CM *= flying;
 
     // Note that the aspect ratio correction to the lift slope is made in GetGraphData (it used to be applied a
-    // second time here as well)
+    // second time here as well), apart from the extra lift in ground effect above
 }
 
 //======================================================================================================================
@@ -398,7 +417,8 @@ void AerofoilDefinition::DrawAerofoilPlot(
     const AerofoilParameters& parameters,
     const AerofoilControl& control,
     float angleOfAttack,
-    float speedSq) const
+    float speedSq,
+    float freeAirAR) const
 {
         RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.5f, 0.0f), Vector2(0.5f,1.0f), Vector3(1.0f,1.0f,1.0f));
         RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.0f, 0.5f), Vector2(1.0f,0.5f), Vector3(1.0f,1.0f,1.0f));
@@ -428,7 +448,7 @@ void AerofoilDefinition::DrawAerofoilPlot(
             float sinTwiceAngleOfAttack = FastSin(2.0f * angle);
 
             float CL, CD, CM, flying;
-            GetFlightData(configuration, control, configuration.mWingAspectRatio, speedSq, angle, CL, CD, CM, flying);
+            GetFlightData(configuration, control, configuration.mWingAspectRatio, freeAirAR, speedSq, angle, CL, CD, CM, flying);
 
             float LD = CD != 0.0f ? CL/CD : 0.0f;
 
@@ -465,7 +485,7 @@ void AerofoilDefinition::DrawAerofoilPlot(
 
         // Write the current data
         float CL, CD, CM, flying;
-        GetFlightData(configuration, control, configuration.mWingAspectRatio, speedSq, angleOfAttack, CL, CD, CM, flying);
+        GetFlightData(configuration, control, configuration.mWingAspectRatio, freeAirAR, speedSq, angleOfAttack, CL, CD, CM, flying);
         float LD = CD != 0.0f ? CL/CD : 0.0f;
         float re = sqrtf(speedSq) * configuration.mExtents.x / kinematicViscosity;
 
@@ -494,7 +514,8 @@ void AerofoilDefinition::DrawAerofoilPolar(
     const AerofoilParameters& parameters,
     const AerofoilControl& control,
     float angleOfAttack,
-    float speedSq) const
+    float speedSq,
+    float freeAirAR) const
 {
     RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.5f, 0.0f),  Vector2(0.5f,1.0f),  Vector3(0,0,0));
     RenderManager::GetInstance().GetDebugRenderer().DrawLine2D(Vector2(0.0f, 0.5f),  Vector2(1.0f,0.5f),  Vector3(1,1,1));
@@ -518,7 +539,7 @@ void AerofoilDefinition::DrawAerofoilPolar(
         float sinAngleOfAttack = FastSin(angle);
         float sinTwiceAngleOfAttack = FastSin(2.0f * angle);
         float CL, CD, CM, flying;
-        GetFlightData(configuration, control, configuration.mWingAspectRatio, speedSq, angle, CL, CD, CM, flying);
+        GetFlightData(configuration, control, configuration.mWingAspectRatio, freeAirAR, speedSq, angle, CL, CD, CM, flying);
         float x = CD / CDMax;
         float y = 0.5f + 0.5f * CL / CLMax;
         if (iAngle != 0)
@@ -532,7 +553,7 @@ void AerofoilDefinition::DrawAerofoilPolar(
 
     // Write the current data
     float CL, CD, CM, flying;
-    GetFlightData(configuration, control, configuration.mWingAspectRatio, speedSq, angleOfAttack, CL, CD, CM, flying);
+    GetFlightData(configuration, control, configuration.mWingAspectRatio, freeAirAR, speedSq, angleOfAttack, CL, CD, CM, flying);
     float LD = CD != 0.0f ? CL/CD : 0.0f;
     const float kinViscosity = 1.42e-5f; // Air at 1atm and 10 deg C
     float re = sqrtf(speedSq) * configuration.mExtents.x / kinViscosity;
@@ -812,7 +833,7 @@ float AerofoilDefinition::ApplyForces(
     float angleOfAttack = atan2f(airflow.z, -airflow.x);
 #endif
     float CL, CD, CM, flying;
-    GetFlightData(configuration, control, effectiveAR, speedSq, angleOfAttack, CL, CD, CM, flying);
+    GetFlightData(configuration, control, effectiveAR, freeAirAR, speedSq, angleOfAttack, CL, CD, CM, flying);
 
 #if 0
     // Effective camber change caused by pitch rate
@@ -909,20 +930,23 @@ float AerofoilDefinition::ApplyForces(
     {
         AerofoilConfiguration config = configuration;
         float spSq = speedSq;
+        float plotFreeAirAR;
         if (options.mAerofoilPlotReference)
         {
             config.mWingAspectRatio = 1e12f;
+            plotFreeAirAR = config.mWingAspectRatio;
             // re = speed * chord / kinematicViscosity
             spSq = Square(mRefRe * kinematicViscosity / configuration.mExtents.x);
         }
         else
         {
             config.mWingAspectRatio = effectiveAR;
+            plotFreeAirAR = freeAirAR;
         }
         if (options.mAerofoilPlotPolar)
-            DrawAerofoilPolar(config, parameters, control, angleOfAttack, spSq);
+            DrawAerofoilPolar(config, parameters, control, angleOfAttack, spSq, plotFreeAirAR);
         else
-            DrawAerofoilPlot(config, parameters, control, angleOfAttack, spSq);
+            DrawAerofoilPlot(config, parameters, control, angleOfAttack, spSq, plotFreeAirAR);
     }
 
     if (options.mStallMarkers && fabsf(flying) < 0.99f)

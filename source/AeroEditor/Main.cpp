@@ -12,6 +12,8 @@
 //     checks the result with the wind tunnel.
 //   AeroEditor --glide-polar <aeroplane settings file> [more files...]
 //     Prints the glide polar for each aeroplane, trimmed with the elevator at each speed.
+//   AeroEditor --ground-effect <aeroplane settings file> [more files...]
+//     Prints the forces and trim with the main wing at a range of heights above the ground.
 //   AeroEditor --test
 //     Checks that editing files keeps them readable and unchanged apart from the edits.
 
@@ -27,6 +29,8 @@
 #include "Wing.h"
 #include "Aeroplane.h"
 #include "AeroplanePhysics.h"
+#include "Environment.h"
+#include "EntityManager.h"
 #include "ShaderManager.h"
 
 #include "../Platform/Window.h"
@@ -301,6 +305,112 @@ bool GlidePolarTest(EditorController& controller, const std::string& settingsFil
 }
 
 //======================================================================================================================
+/// Prints the lift, drag and pitching moment, and where the aeroplane trims, with its main wing at a range of heights
+/// above the ground, to show the ground effect
+bool GroundEffectTest(EditorController& controller, const std::string& settingsFile)
+{
+    AeroplaneSettings as;
+    if (!as.LoadFromFile(settingsFile))
+    {
+        printf("%s: failed to load\n", settingsFile.c_str());
+        return false;
+    }
+    SilentLoadingScreen loadingScreen;
+    Aeroplane aeroplane(controller);
+    Vector3 launchPos(0, 0, 0);
+    aeroplane.Init(as, &launchPos, &loadingScreen);
+    AeroplanePhysics* physics = aeroplane.GetPhysics();
+
+    // The main wing is the one with the biggest span for ground effect
+    float span = 0.0f;
+    for (const Wing* wing : physics->GetWings())
+        span = Maximum(span, wing->GetGroundEffectSpan());
+    if (span <= 0.0f)
+    {
+        printf("%s: no wing has ground effect\n", settingsFile.c_str());
+        aeroplane.Terminate();
+        return false;
+    }
+    SummaryPanel summary;
+    SummaryPanel::Layout layout = summary.GetLayout(aeroplane);
+    // Somewhere near flying speed, as the drag of the fuselage and a windmilling propeller grow at low speeds
+    const float airspeed = Maximum(as.mLaunchSpeed, 12.0f);
+    const float area = layout.mWingArea;
+    const float chord = layout.mMeanChord;
+
+    // How far the main wing is above the aeroplane's origin, from where it ends up when the origin is held level
+    auto GetWingHeight = [&]()
+    {
+        const Terrain& terrain = Environment::GetInstance().GetTerrain();
+        float sum = 0.0f;
+        int n = 0;
+        for (const Wing* wing : physics->GetWings())
+        {
+            if (wing->GetGroundEffectSpan() != span)
+                continue;
+            Vector3 pos = (wing->GetTMLocal() * physics->GetTransform()).GetTrans();
+            sum += pos.z - terrain.GetTerrainHeightFast(pos.x, pos.y, true);
+            ++n;
+        }
+        return sum / n;
+    };
+    const float testHeight = 10.0f;
+    MeasureWindTunnelPointNearGround(aeroplane, 0.0f, airspeed, area, chord, 1, testHeight);
+    const float wingAboveOrigin = GetWingHeight() - testHeight;
+
+    printf("%s: %.1f m/s, span %.2f m, main wing %.3f m above the origin\n", settingsFile.c_str(), airspeed, span,
+        wingAboveOrigin);
+    printf("   h/b  height |  at 2 deg: CL      CD      CM   |  trim: alpha     CL      CD    L/D  speed\n");
+    const float heightRatios[] = {-1.0f, 0.75f, 0.5f, 0.3f, 0.2f, 0.15f, 0.1f, 0.07f, 0.05f};
+    for (float ratio : heightRatios)
+    {
+        // Negative means high enough to be clear of the ground
+        const float wingHeight = ratio < 0.0f ? 100.0f : ratio * span;
+        const float height = wingHeight - wingAboveOrigin;
+        WindTunnelPoint fixed = MeasureWindTunnelPointNearGround(aeroplane, 2.0f, airspeed, area, chord, 240, height);
+
+        // Trim: where CM goes from nose up to nose down
+        bool trimmed = false;
+        WindTunnelPoint trim = fixed;
+        WindTunnelPoint last = MeasureWindTunnelPointNearGround(aeroplane, -4.0f, airspeed, area, chord, 240, height);
+        for (float alpha = -3.75f ; alpha <= 12.0f && !trimmed ; alpha += 0.25f)
+        {
+            WindTunnelPoint p = MeasureWindTunnelPointNearGround(aeroplane, alpha, airspeed, area, chord, 40, height);
+            if (last.mCM >= 0.0f && p.mCM < 0.0f)
+            {
+                float f = last.mCM / (last.mCM - p.mCM);
+                trim.mAlpha = last.mAlpha + f * (p.mAlpha - last.mAlpha);
+                trim.mCL = last.mCL + f * (p.mCL - last.mCL);
+                trim.mCD = last.mCD + f * (p.mCD - last.mCD);
+                trimmed = true;
+            }
+            last = p;
+        }
+
+        char label[32];
+        if (ratio < 0.0f)
+            snprintf(label, sizeof(label), "  free  ");
+        else
+            snprintf(label, sizeof(label), "%5.2f  %5.2f ", ratio, wingHeight);
+        printf("  %s |  %12.3f  %6.4f  %6.3f |", label, fixed.mCL, fixed.mCD, fixed.mCM);
+        if (trimmed)
+        {
+            const float gravity = EntityManager::GetInstance().GetDynamicsWorld().getGravity().length();
+            float speed = trim.mCL > 0.0f ?
+                sqrtf(2.0f * physics->GetMass() * gravity / (aeroplane.GetAirDensity() * area * trim.mCL)) : 0.0f;
+            printf("  %10.2f  %6.3f  %6.4f  %5.1f  %5.2f\n", trim.mAlpha, trim.mCL, trim.mCD,
+                trim.mCD != 0.0f ? trim.mCL / trim.mCD : 0.0f, speed);
+        }
+        else
+        {
+            printf("  doesn't trim\n");
+        }
+    }
+    aeroplane.Terminate();
+    return true;
+}
+
+//======================================================================================================================
 float RotationDifference(const Transform& a, const Transform& b)
 {
     return std::max(std::max((a.RowX() - b.RowX()).GetLength(), (a.RowY() - b.RowY()).GetLength()),
@@ -403,7 +513,9 @@ int main(int argc, char* argv[])
     }
 
     const bool glidePolar = mode == "--glide-polar";
-    const bool fly = mode == "--fly" || mode == "--check-parts" || mode == "--wind-tunnel" || trim || glidePolar;
+    const bool groundEffect = mode == "--ground-effect";
+    const bool fly = mode == "--fly" || mode == "--check-parts" || mode == "--wind-tunnel" || trim || glidePolar ||
+        groundEffect;
     const bool checkParts = mode == "--check-parts";
     const bool windTunnel = mode == "--wind-tunnel";
     std::vector<std::string> settingsFiles;
@@ -479,6 +591,7 @@ int main(int argc, char* argv[])
                "  AeroEditor --wind-tunnel <aeroplane settings file> [more files...]\n"
                "  AeroEditor --trim <aeroplane settings file> <speed> mass|position|tail\n"
                "  AeroEditor --glide-polar <aeroplane settings file> [more files...]\n"
+               "  AeroEditor --ground-effect <aeroplane settings file> [more files...]\n"
                "  AeroEditor --test\n"
                "  AeroEditor --problems\n"
                "Run it from the data directory. --screenshot saves a picture of the window and quits.\n");
@@ -581,6 +694,11 @@ int main(int argc, char* argv[])
                 else if (glidePolar)
                 {
                     if (!GlidePolarTest(controller, file))
+                        result = 1;
+                }
+                else if (groundEffect)
+                {
+                    if (!GroundEffectTest(controller, file))
                         result = 1;
                 }
                 else if (windTunnel)
