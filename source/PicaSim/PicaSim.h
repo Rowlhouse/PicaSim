@@ -55,8 +55,8 @@ public:
 
     static bool IsCreated() {return mInstance != nullptr;}
 
-    // Returns when it's time to quit
-    UpdateResult Update(int64 deltaTimeMs);
+    // Returns when it's time to quit. The time since the last update is in microseconds.
+    UpdateResult Update(int64 deltaTimeUs);
 
     Mode GetMode() const OVERRIDE {return mMode;}
     void SetMode(Mode mode) {mMode = mode;}

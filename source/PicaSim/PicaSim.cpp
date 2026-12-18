@@ -617,11 +617,11 @@ void PicaSim::ShowHelpOverlays()
 }
 
 //======================================================================================================================
-PicaSim::UpdateResult PicaSim::Update(int64 deltaTimeMs)
+PicaSim::UpdateResult PicaSim::Update(int64 deltaTimeUs)
 {
     UpdateJoystick(mGameSettings.mOptions.mJoystickID);
 
-    float deltaTime = deltaTimeMs * 0.001f;
+    float deltaTime = deltaTimeUs * 0.000001f;
 
     // Store the unscaled as this gets used for updating non-simulation things
     mCurrentDeltaTime = deltaTime;

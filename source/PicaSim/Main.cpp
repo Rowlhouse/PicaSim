@@ -38,8 +38,31 @@
 #endif
 
 //======================================================================================================================
-// Attempt to lock to a constant frame rate, set by Options::mMaxFrameRate (60 by default, 0 for no limit)
+// Attempt to lock to a constant frame rate, set by Options::mMaxFrameRate (60 by default, 0 to match the
+// display's refresh rate)
 #define CAP_FRAME_RATE
+
+#ifdef CAP_FRAME_RATE
+//======================================================================================================================
+// Returns the shortest time a frame should take, in microseconds, or zero for no limit. The cap is 4% faster than
+// the frame rate asked for, so that it never holds a frame back past the display's refresh when vsync is pacing at
+// about that rate. That's what the original fixed cap did too: 1000 / 60 rounded down to 16 ms, which is 62.5 fps.
+static int64 GetMinFrameTimeUs(int maxFrameRate)
+{
+    if (maxFrameRate <= 0)
+    {
+        // Normally vsync paces the frames, but it may be off (for example if the graphics driver overrides it), so
+        // don't go faster than the display can show them. A rate that's rounded down (59 for 59.94 Hz) is still
+        // inside the 4%.
+        SDL_DisplayMode mode;
+        int display = gWindow ? SDL_GetWindowDisplayIndex(gWindow->GetSDLWindow()) : 0;
+        if (display < 0 || SDL_GetCurrentDisplayMode(display, &mode) != 0 || mode.refresh_rate <= 0)
+            return 0;
+        maxFrameRate = mode.refresh_rate;
+    }
+    return 960000 / maxFrameRate;
+}
+#endif
 
 //======================================================================================================================
 static bool SelectChallenge(GameSettings& gameSettings)
@@ -646,7 +669,8 @@ SelectPlane:
                     }
                 }
 
-                int64 lastTimeMs = Timer::GetMilliseconds();
+                // Frames are timed in microseconds, as whole milliseconds are too coarse at high frame rates
+                int64 lastTimeUs = (int64) Timer::GetMicroseconds();
 
                 PicaSim::UpdateResult updateResult = PicaSim::UPDATE_CONTINUE;
 
@@ -658,7 +682,7 @@ SelectPlane:
                     gameSettings.mOptions.mFrameworkSettings.UpdateScreenDimensions();
 
                     PollEvents();
-                    int64 currentTimeMs = Timer::GetMilliseconds();
+                    int64 currentTimeUs = (int64) Timer::GetMicroseconds();
 
 #ifdef PICASIM_VR_SUPPORT
                     // VR frame handling
@@ -677,7 +701,7 @@ SelectPlane:
                     }
 #endif
 
-                    updateResult = PicaSim::GetInstance().Update(currentTimeMs - lastTimeMs);
+                    updateResult = PicaSim::GetInstance().Update(currentTimeUs - lastTimeUs);
 
 #ifdef PICASIM_VR_SUPPORT
                     if (inVRFrame)
@@ -693,21 +717,22 @@ SelectPlane:
 #endif
                     {
                         // Attempt constant frame rate. Read every frame so a change in the settings applies at once.
-                        // With no limit, vsync still paces frames to the display.
-                        int maxFrameRate = gameSettings.mOptions.mMaxFrameRate;
-                        int64 msPerFrame = maxFrameRate > 0 ? 1000 / maxFrameRate : 0;
-                        while ((Timer::GetMilliseconds() - currentTimeMs) < msPerFrame)
+                        const int64 minFrameTimeUs = GetMinFrameTimeUs(gameSettings.mOptions.mMaxFrameRate);
+                        for (;;)
                         {
-                            int32 yield = (int32) (msPerFrame - (Timer::GetMilliseconds() - currentTimeMs));
-                            if (yield<0)
+                            int64 remainingUs = minFrameTimeUs - ((int64) Timer::GetMicroseconds() - currentTimeUs);
+                            if (remainingUs <= 0)
                                 break;
-                            else if (yield < 2)
-                                yield = 2; // always yield by at least 1ms for audio
-                            SDL_Delay(yield-1);
+                            // Sleep in whole milliseconds while there's time, leaving some over as a sleep can last
+                            // a little longer than asked, then just yield until it's time
+                            if (remainingUs > 1500)
+                                SDL_Delay((Uint32) ((remainingUs - 500) / 1000));
+                            else
+                                SDL_Delay(0);
                         }
                     }
 #endif
-                    lastTimeMs = currentTimeMs;
+                    lastTimeUs = currentTimeUs;
                 }
                 TRACE_FILE_IF(ONCE_1) TRACE("Finished main loop. Terminating PicaSim ready to start again");
 

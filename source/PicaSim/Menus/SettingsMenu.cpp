@@ -791,9 +791,9 @@ void SettingsMenu::RenderOptions1Tab()
             SettingsWidgets::SliderInt(TXT(PS_TERRAINTEXTUREDETAIL), options.mBasicTextureDetail, 8, 10);
             SettingsWidgets::SliderInt(TXT(PS_MAXSKYBOXDETAIL), options.mMaxSkyboxDetail, 1, 2);
 
-            // Maximum frame rate - applies straight away. 0 means no limit (vsync still paces to the display)
+            // Maximum frame rate - applies straight away. 0 means match the display's refresh rate
             static const int frameRateValues[] = { 30, 60, 90, 120, 144, 165, 240, 0 };
-            const char* frameRateDescs[] = { "30", "60", "90", "120", "144", "165", "240", TXT(PS_MAXFRAMERATE_NOLIMIT) };
+            const char* frameRateDescs[] = { "30", "60", "90", "120", "144", "165", "240", TXT(PS_MAXFRAMERATE_MATCHDISPLAY) };
             const int numFrameRates = sizeof(frameRateValues) / sizeof(frameRateValues[0]);
             int frameRateIndex = 1;
             for (int i = 0; i < numFrameRates; ++i)

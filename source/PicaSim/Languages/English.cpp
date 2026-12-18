@@ -188,7 +188,7 @@ void InitStringsEN(const char** txt)
   txt[PS_ANTIALIASING_4X] = "4x";
   txt[PS_ANTIALIASING_8X] = "8x";
   txt[PS_MAXFRAMERATE] = "Maximum frame rate";
-  txt[PS_MAXFRAMERATE_NOLIMIT] = "No limit (display refresh rate)";
+  txt[PS_MAXFRAMERATE_MATCHDISPLAY] = "Match display";
   txt[PS_REQUIRESRESTART] = "Requires restart";
   txt[PS_MISCSETTINGS] = "Misc settings";
   txt[PS_USEBACKBUTTON] = "Use back button to exit";
