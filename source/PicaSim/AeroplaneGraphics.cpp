@@ -1105,6 +1105,8 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
     glUniform1f(modelShader->u_specularAmount, specularAmount);
     glUniform1f(modelShader->u_specularExponent, specularExponent);
 
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glDisableVertexAttribArray(modelShader->a_normal);
     glEnableVertexAttribArray(modelShader->a_position);
     glDisableVertexAttribArray(modelShader->a_colour);
@@ -1227,6 +1229,8 @@ void AeroplaneGraphics::RenderUpdatePropDisks(Viewport* viewport, int renderLeve
 
         esPopMatrix();
     }
+
+    glDisableVertexAttribArray(modelShader->a_position);
 }
 
 //======================================================================================================================
