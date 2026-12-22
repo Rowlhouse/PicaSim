@@ -559,6 +559,84 @@ bool FileSystem::FindDataDirectory()
     return false;
 }
 
+#ifdef _WIN32
+// If name is what you get by reading UTF-8 text as the system's ANSI code page, returns the original text. Otherwise
+// returns name unchanged.
+static std::wstring RepairFileName(const std::wstring& name, UINT ansiCodePage)
+{
+    if (std::all_of(name.begin(), name.end(), [](wchar_t c) { return c < 0x80; }))
+        return name;
+
+    // Get back the bytes that were passed to the ANSI functions
+    char bytes[MAX_PATH * 4];
+    BOOL lossy = FALSE;
+    const int numBytes = WideCharToMultiByte(ansiCodePage, WC_NO_BEST_FIT_CHARS, name.c_str(), (int) name.size(),
+        bytes, sizeof(bytes), nullptr, &lossy);
+    if (numBytes <= 0 || lossy)
+        return name;
+
+    // A name that was right already is very unlikely to be valid UTF-8
+    wchar_t repaired[MAX_PATH];
+    const int numChars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes, numBytes, repaired, MAX_PATH);
+    return numChars > 0 ? std::wstring(repaired, numChars) : name;
+}
+
+static void RepairFileNamesIn(const std::wstring& directory, UINT ansiCodePage)
+{
+    // List everything first, so that renaming doesn't affect the search
+    std::vector<WIN32_FIND_DATAW> entries;
+    WIN32_FIND_DATAW findData;
+    HANDLE hFind = FindFirstFileW((directory + L"\\*").c_str(), &findData);
+    if (hFind == INVALID_HANDLE_VALUE)
+        return;
+    do
+    {
+        entries.push_back(findData);
+    } while (FindNextFileW(hFind, &findData));
+    FindClose(hFind);
+
+    for (const WIN32_FIND_DATAW& entry : entries)
+    {
+        std::wstring name = entry.cFileName;
+        if (name == L"." || name == L"..")
+            continue;
+        const std::wstring repaired = RepairFileName(name, ansiCodePage);
+        // This fails, leaving the file alone, if there's already one with the repaired name
+        if (repaired != name && MoveFileW((directory + L"\\" + name).c_str(), (directory + L"\\" + repaired).c_str()))
+            name = repaired;
+        // Links are left alone, as they could lead outside the user directory
+        if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            !(entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        {
+            RepairFileNamesIn(directory + L"\\" + name, ansiCodePage);
+        }
+    }
+}
+#endif
+
+void FileSystem::RepairUserFileNames()
+{
+#ifdef _WIN32
+    // The names are only used as they are if the program's code page is UTF-8, which its manifest asks for. Windows
+    // versions before 10 1903 ignore that, and still need the garbled names.
+    if (GetACP() != CP_UTF8)
+        return;
+    // The code page that older versions of the program used
+    DWORD ansiCodePage = 0;
+    if (GetLocaleInfoEx(LOCALE_NAME_SYSTEM_DEFAULT, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+        (LPWSTR) &ansiCodePage, sizeof(ansiCodePage) / sizeof(wchar_t)) == 0 || ansiCodePage == 0 ||
+        ansiCodePage == CP_UTF8)
+    {
+        return;
+    }
+    wchar_t prefPath[MAX_PATH];
+    if (MultiByteToWideChar(CP_UTF8, 0, GetPrefPath().c_str(), -1, prefPath, MAX_PATH) == 0)
+        return;
+    RepairFileNamesIn(std::wstring(prefPath) + L"UserSettings", ansiCodePage);
+    RepairFileNamesIn(std::wstring(prefPath) + L"UserData", ansiCodePage);
+#endif
+}
+
 std::string FileSystem::GetBasePath()
 {
     char* path = SDL_GetBasePath();

@@ -507,6 +507,7 @@ int main(int argc, char* argv[])
     std::error_code error;
     const std::filesystem::path startDirectory = std::filesystem::current_path(error);
     const bool changedDirectory = FileSystem::FindDataDirectory();
+    FileSystem::RepairUserFileNames();
     auto fromStartDirectory = [&](const std::string& path) -> std::string
     {
         if (!changedDirectory)

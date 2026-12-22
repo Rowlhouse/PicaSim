@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Merged into the manifest that the linker makes. Paths are UTF-8 everywhere in PicaSim, as they are in SDL and
+     ImGui, so this makes fopen and the other Windows file functions take UTF-8 too. Without it, files in folders with
+     accented letters in their names aren't found. It needs Windows 10 version 1903, and older versions ignore it. -->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

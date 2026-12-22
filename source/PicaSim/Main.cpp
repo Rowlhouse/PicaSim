@@ -277,6 +277,7 @@ int main(int argc, char* argv[])
 #ifdef PICASIM_DESKTOP
     if (FileSystem::FindDataDirectory())
         TRACE_FILE_IF(ONCE_1) TRACE("Using the data in the program's directory: %s", FileSystem::GetBasePath().c_str());
+    FileSystem::RepairUserFileNames();
 #endif
 
     // The working directory is now data/ on all platforms (or the install directory, which has the

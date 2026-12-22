@@ -222,6 +222,12 @@ public:
         // before reading any data. Returns true if it changed the working directory.
         static bool FindDataDirectory();
 
+        // On Windows, versions before 1.9.2 saved user files with accented letters in their names under garbled ones
+        // (each accented letter became two other characters), and read them back the same way. This
+        // gives the files and directories in the user directory the names they were meant to have. Call it before
+        // reading any user files. It does nothing on other platforms.
+        static void RepairUserFileNames();
+
         // Path utilities
         static std::string GetBasePath();     // Application directory
         static std::string GetPrefPath();     // User data directory

@@ -418,7 +418,7 @@ elseif(IOS)
 else()
     set(WIN32_RESOURCES "")
     if(WIN32)
-        set(WIN32_RESOURCES ${CMAKE_SOURCE_DIR}/resources/PicaSim.rc)
+        set(WIN32_RESOURCES ${CMAKE_SOURCE_DIR}/resources/PicaSim.rc ${CMAKE_SOURCE_DIR}/resources/PicaSim.manifest)
     endif()
     add_executable(PicaSim
         ${PICASIM_MAIN_SOURCE}
@@ -510,7 +510,7 @@ if(PICASIM_BUILD_AEROEDITOR AND NOT ANDROID AND NOT IOS)
     set(IMGUIZMO_DIR ${CMAKE_SOURCE_DIR}/third_party/ImGuizmo/src)
     # ImPlot (MIT) draws the graphs
     set(IMPLOT_DIR ${CMAKE_SOURCE_DIR}/third_party/implot)
-    # WIN32_RESOURCES gives it PicaSim's icon on Windows
+    # WIN32_RESOURCES gives it PicaSim's icon and manifest on Windows
     add_executable(AeroEditor ${AEROEDITOR_SOURCES} ${IMGUIZMO_DIR}/ImGuizmo.cpp
         ${IMPLOT_DIR}/implot.cpp ${IMPLOT_DIR}/implot_items.cpp ${WIN32_RESOURCES})
     picasim_game_target_settings(AeroEditor)
