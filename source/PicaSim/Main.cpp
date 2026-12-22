@@ -274,9 +274,14 @@ int main(int argc, char* argv[])
     }
 #endif
 
-    // The working directory is now data/ on all platforms (desktop is run from data/, Android/iOS
-    // have changed to it above), so command-line file overrides can be checked before the window
-    // and GL are initialised.
+#ifdef PICASIM_DESKTOP
+    if (FileSystem::FindDataDirectory())
+        TRACE_FILE_IF(ONCE_1) TRACE("Using the data in the program's directory: %s", FileSystem::GetBasePath().c_str());
+#endif
+
+    // The working directory is now data/ on all platforms (or the install directory, which has the
+    // same contents), so command-line file overrides can be checked before the window and GL are
+    // initialised.
     if (!cmdLinePlaneFile.empty() && !FileExists(cmdLinePlaneFile))
     {
         printf("Aeroplane file %s not found\n", cmdLinePlaneFile.c_str());

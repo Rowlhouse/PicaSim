@@ -307,6 +307,7 @@ double Timer::GetSeconds()
     #define stat _stat
     #define mkdir(path, mode) _mkdir(path)
 #else
+    #include <fcntl.h>
     #include <unistd.h>
     #include <dirent.h>
     #include <strings.h>
@@ -517,6 +518,45 @@ std::vector<std::string> FileSystem::ListDirectory(const std::string& path)
 #endif
 
     return result;
+}
+
+// Whether the working directory has the supplied data
+static bool IsInDataDirectory()
+{
+    return FileSystem::IsDirectory("SystemData") && FileSystem::IsDirectory("SystemSettings");
+}
+
+bool FileSystem::FindDataDirectory()
+{
+    if (IsInDataDirectory())
+        return false;
+
+    const std::string basePath = GetBasePath();
+#ifdef _WIN32
+    // SDL's path is UTF-8, so use the wide functions in case it has characters that aren't in the system's code page
+    wchar_t original[MAX_PATH];
+    const DWORD originalLength = GetCurrentDirectoryW(MAX_PATH, original);
+    wchar_t base[MAX_PATH];
+    if (originalLength == 0 || originalLength >= MAX_PATH ||
+        MultiByteToWideChar(CP_UTF8, 0, basePath.c_str(), -1, base, MAX_PATH) == 0 || !SetCurrentDirectoryW(base))
+    {
+        return false;
+    }
+    if (IsInDataDirectory())
+        return true;
+    SetCurrentDirectoryW(original);
+#else
+    const int original = open(".", O_RDONLY);
+    if (original < 0)
+        return false;
+    const bool found = chdir(basePath.c_str()) == 0 && IsInDataDirectory();
+    if (!found && fchdir(original) != 0)
+        TRACE_FILE_IF(ONCE_1) TRACE("Failed to go back to the original directory");
+    close(original);
+    if (found)
+        return true;
+#endif
+    return false;
 }
 
 std::string FileSystem::GetBasePath()

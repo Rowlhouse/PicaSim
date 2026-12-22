@@ -216,6 +216,12 @@ public:
         // Directory listing
         static std::vector<std::string> ListDirectory(const std::string& path);
 
+        // All the paths to the supplied data are relative to the working directory. If the data isn't there, but it
+        // is beside the program (as it is when installed), this changes the working directory to the program's.
+        // That's needed when the program is started from somewhere else, such as a terminal or a launcher. Call it
+        // before reading any data. Returns true if it changed the working directory.
+        static bool FindDataDirectory();
+
         // Path utilities
         static std::string GetBasePath();     // Application directory
         static std::string GetPrefPath();     // User data directory

@@ -1,4 +1,5 @@
-// AeroEditor is a standalone editor for PicaSim aeroplanes. Run it from the data directory, like PicaSim.
+// AeroEditor is a standalone editor for PicaSim aeroplanes. Like PicaSim, it uses the data in the working directory,
+// or beside the program if there's none there.
 //
 // It also has some checks that run without showing anything:
 //   AeroEditor --fly <aeroplane settings file> [more files...]
@@ -42,7 +43,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace
@@ -500,6 +503,31 @@ int CheckParts(EditorController& controller, const std::string& settingsFile)
 //======================================================================================================================
 int main(int argc, char* argv[])
 {
+    // Files given as arguments are relative to where the program was started, if that isn't the data directory
+    std::error_code error;
+    const std::filesystem::path startDirectory = std::filesystem::current_path(error);
+    const bool changedDirectory = FileSystem::FindDataDirectory();
+    auto fromStartDirectory = [&](const std::string& path) -> std::string
+    {
+        if (!changedDirectory)
+            return path;
+        try
+        {
+            return (startDirectory / path).string();
+        }
+        catch (const std::system_error&)
+        {
+            // The directory's name has characters that aren't in the system's code page
+            return path;
+        }
+    };
+    // Supplied files can still be given relative to the data directory
+    auto findArgument = [&](const std::string& path)
+    {
+        const std::string fromStart = fromStartDirectory(path);
+        return FileSystem::Exists(fromStart) ? fromStart : path;
+    };
+
     std::string mode = argc > 1 ? argv[1] : "";
     if (mode == "--test")
         return RunXmlTests();
@@ -533,7 +561,7 @@ int main(int argc, char* argv[])
     if (fly)
     {
         for (int i = 2 ; i < (trim ? 3 : argc) ; ++i)
-            settingsFiles.push_back(argv[i]);
+            settingsFiles.push_back(findArgument(argv[i]));
         if (checkParts && settingsFiles.empty())
         {
             for (const std::string& file : FileSystem::ListDirectory("SystemSettings/Aeroplane"))
@@ -574,9 +602,9 @@ int main(int argc, char* argv[])
                 controls.push_back(std::make_pair(channel, (float) atof(argv[++i])));
             }
             else if (arg == "--screenshot" && i + 1 < argc)
-                screenshotFile = argv[++i];
+                screenshotFile = fromStartDirectory(argv[++i]);
             else if (arg[0] != '-' && fileToOpen.empty())
-                fileToOpen = arg;
+                fileToOpen = findArgument(arg);
             else
                 usageError = true;
         }
@@ -594,7 +622,8 @@ int main(int argc, char* argv[])
                "  AeroEditor --ground-effect <aeroplane settings file> [more files...]\n"
                "  AeroEditor --test\n"
                "  AeroEditor --problems\n"
-               "Run it from the data directory. --screenshot saves a picture of the window and quits.\n");
+               "Files are relative to the working directory or the data directory. --screenshot saves a picture of the\n"
+               "window and quits.\n");
         return 1;
     }
 

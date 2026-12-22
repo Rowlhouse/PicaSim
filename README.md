@@ -142,7 +142,7 @@ rm -rf build
 
 ### Running
 
-The application must be run from the `data/` directory so it can find game assets:
+When running a build from the build directory, run it from the `data/` directory so it can find game assets. Installed copies have the assets beside the program, so they can be run from anywhere:
 
 ```bash
 # From project root
