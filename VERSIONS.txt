@@ -1,5 +1,6 @@
 Version 1.9.2
 - macOS: fix a crash when flying aeroplanes with propellers, which came in with 1.9.0 (thanks jean-anton)
+- macOS: fix PicaSim and AeroEditor crashing when they start on older versions of macOS. They need macOS 11 or later (thanks jean-anton)
 - Windows: fix settings and aeroplanes not being saved if your Windows user name has accented letters in it. Accented letters in the names of other folders and files work now too. This needs Windows 10 version 1903 or later
 - PicaSim and AeroEditor find their files when they're started from another folder, such as from a terminal, a launcher or a shortcut. Before, the menus had no pictures and there were no aeroplanes (thanks fossFriend)
 

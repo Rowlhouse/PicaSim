@@ -230,6 +230,8 @@ Output: `dist/PicaSim-X.Y.Z-x86_64.AppImage` (or `aarch64` on ARM).
 
 ### macOS Build
 
+The builds run on macOS 11 or later. That's set by `CMAKE_OSX_DEPLOYMENT_TARGET` in `CMakePresets.json`, and `LSMinimumSystemVersion` in `macos_create_app_bundle.sh` has to match it.
+
 #### Prerequisites
 
 - **Xcode Command Line Tools** (or full Xcode)

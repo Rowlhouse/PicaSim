@@ -139,6 +139,27 @@ jobs:
             lipo -info "dist-universal/$EDITOR/Contents/MacOS/AeroEditor"
           fi
       
+      - name: Check the minimum macOS version
+        run: |
+          # Without CMAKE_OSX_DEPLOYMENT_TARGET (set in CMakePresets.json) the programs are built for the runner's own
+          # version of macOS, and can crash when they start on older ones. Info.plist has to say the same version.
+          failed=0
+          for app in dist-universal/*.app; do
+            wanted=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$app/Contents/Info.plist")
+            for program in "$app/Contents/MacOS/PicaSim" "$app/Contents/MacOS/AeroEditor"; do
+              [ -f "$program" ] || continue
+              for arch in x86_64 arm64; do
+                built=$(otool -arch $arch -l "$program" | awk '$1 == "minos" { print $2 }')
+                echo "$program ($arch): built for macOS $built, Info.plist says $wanted"
+                if [ "$built" != "$wanted" ]; then
+                  echo "::error::$program ($arch) is built for macOS $built, but Info.plist says $wanted"
+                  failed=1
+                fi
+              done
+            done
+          done
+          exit $failed
+
       - name: Create universal DMG
         run: |
           ./macos_create_dmg.sh dist-universal/PicaSim.app dist-universal
