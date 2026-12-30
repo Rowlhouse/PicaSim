@@ -455,6 +455,58 @@ static float GetWindSpeedAtHeight(float freeWindSpeed, float height, float bound
 }
 
 //======================================================================================================================
+float Environment::GetFetch(float x, float y) const
+{
+    unsigned i, j;
+    mTerrain.GetIndex(x, y, i, j);
+    const Heightfield::HeightfieldRuntime& heightfield = mTerrain.GetHeightfield();
+    const int n = heightfield.getSize();
+    const Vector3 pos = heightfield.getPos(i, j);
+    const float a = ClampToRange((x - pos.x) / heightfield.getCellSize(), 0.0f, 1.0f);
+    const float b = ClampToRange((y - pos.y) / heightfield.getCellSize(), 0.0f, 1.0f);
+    const float f11 = mFetch[Heightfield::calcIndex(i, j, n)];
+    const float f21 = mFetch[Heightfield::calcIndex(i + 1, j, n)];
+    const float f12 = mFetch[Heightfield::calcIndex(i, j + 1, n)];
+    const float f22 = mFetch[Heightfield::calcIndex(i + 1, j + 1, n)];
+    return (f11 * (1 - a) + f21 * a) * (1 - b) + (f12 * (1 - a) + f22 * a) * b;
+}
+
+//======================================================================================================================
+float Environment::GetShearedWindSpeed(const Vector3& pos, float freeWindSpeed,
+                                       float zeroWindHeight, float terrainHeight, float outerGain) const
+{
+    const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
+    const float depth = zeroWindHeight - terrainHeight;
+    const RidgeWind::ShearLayer layer = RidgeWind::GetShearLayer(
+        depth, GetFetch(pos.x, pos.y), es.mShearLayerThickness, es.mShearLayerGrowth);
+    const float z = pos.z - zeroWindHeight;
+    const float attached = outerGain * GetWindSpeedAtHeight(
+        freeWindSpeed, pos.z - terrainHeight, es.mBoundaryLayerDepth);
+    const float outer = outerGain * GetWindSpeedAtHeight(
+        freeWindSpeed, Maximum(z, layer.mThickness), es.mBoundaryLayerDepth);
+    const float lee = RidgeWind::GetLeeSpeed(freeWindSpeed, es.mRotorTendency, depth);
+    return RidgeWind::GetLayerSpeed(attached, outer, lee, z, layer);
+}
+
+//======================================================================================================================
+RidgeWind::HillFlow Environment::GetHillFlow(
+    const Vector3& pos, const Vector3& windDirection, float zeroWindHeight) const
+{
+    // Beyond the terrain its edge carries on level
+    const Heightfield::HeightfieldRuntime& heightfield = mTerrain.GetHeightfield();
+    const int last = heightfield.getSize() - 1;
+    const Vector3 sw = heightfield.getPos(0, 0);
+    const Vector3 ne = heightfield.getPos(last, last);
+    const auto getHeight = [&](float r)
+    {
+        const float x = ClampToRange(pos.x + r * windDirection.x, sw.x, ne.x);
+        const float y = ClampToRange(pos.y + r * windDirection.y, sw.y, ne.y);
+        return GetZeroWindHeight(x, y);
+    };
+    return RidgeWind::GetHillFlow(getHeight, Maximum(pos.z - zeroWindHeight, 0.0f));
+}
+
+//======================================================================================================================
 TurbulenceData Environment::PrepareTurbulenceData(const Vector3& pos)
 {
     const EnvironmentSettings& es = SimHost::Get().GetSettings().mEnvironmentSettings;
@@ -525,6 +577,23 @@ TurbulenceData Environment::PrepareTurbulenceData(const Vector3& pos)
     float angularAmount = 1.2f;
     float linearAmount = 0.02f;
     size_t numScales = sizeof(distScales)/sizeof(distScales[0]);
+
+    // The separated shear layer makes its own turbulence, which replaces the normal shear turbulence
+    RidgeWind::ShearLayer layer = {1.0f, 0.0f};
+    float layerGradient = 0.0f;
+    float wavelengths[sizeof(distScales)/sizeof(distScales[0])];
+    for (size_t iScale = 0 ; iScale != numScales ; ++iScale)
+        wavelengths[iScale] = distScales[iScale] * refDist;
+    if (es.mShearLayerThickness > 0.0f)
+    {
+        layer = RidgeWind::GetShearLayer(
+            zeroWindHeight - terrainHeight, GetFetch(pos.x, pos.y), es.mShearLayerThickness, es.mShearLayerGrowth);
+        const Vector3 dz(0, 0, 0.25f * layer.mThickness);
+        const float freeWindSpeed = es.mWindSpeed / mLaunchGain;
+        const float above = GetShearedWindSpeed(pos + dz, freeWindSpeed, zeroWindHeight, terrainHeight, 1.0f);
+        const float below = GetShearedWindSpeed(pos - dz, freeWindSpeed, zeroWindHeight, terrainHeight, 1.0f);
+        layerGradient = (above - below) / (2.0f * dz.z);
+    }
     for (size_t iScale = 0 ; iScale != numScales ; ++iScale)
     {
         float distScale = distScales[iScale];
@@ -532,6 +601,7 @@ TurbulenceData Environment::PrepareTurbulenceData(const Vector3& pos)
         // Mix in velocity from a height distance that depends on the wavelength
         float aspectRatio = 0.1f;
         float shearVel = es.mShearTurbulence * (u1 - u0) * aspectRatio * distScale / refDist;
+        shearVel *= 1.0f - layer.mSeparated;
         const Vector3 shearTurbulence(shearVel, shearVel * 0.5f, shearVel * 0.2f);
 
         const Vector3 turbulence = groundAndThermalTurbulence + shearTurbulence;
@@ -565,6 +635,16 @@ TurbulenceData Environment::PrepareTurbulenceData(const Vector3& pos)
         turbulenceData.mTurbulencePerX += (dTdx * amount * angularAmount) * turbulence;
         turbulenceData.mTurbulencePerY += (dTdy * amount * angularAmount) * turbulence;
         //turbulenceData.mTurbulencePerZ += (dTdz * amount * angularAmount) * turbulence;
+
+        if (layer.mSeparated > 0.0f)
+        {
+            const float v = es.mTurbulenceAmount * es.mShearTurbulence *
+                RidgeWind::GetEddyAmplitude(wavelengths, (int) numScales, (int) iScale, layerGradient, layer);
+            const Vector3 eddy(v, v * 0.75f, v * 0.75f);
+            turbulenceData.mTurbulence     += T    * eddy;
+            turbulenceData.mTurbulencePerX += dTdx * eddy;
+            turbulenceData.mTurbulencePerY += dTdy * eddy;
+        }
     }
 
     IwAssert(ROWLHOUSE, turbulenceData.mTurbulence == turbulenceData.mTurbulence);
@@ -639,6 +719,9 @@ Vector3 Environment::GetWindAtPosition(const Vector3& pos, uint32 windType, cons
         windDirection = mWindDirection;
     }
 
+    // The wind speed setting is the speed at the launch point, which is faster than the free wind if that's on a crest
+    freeWindSpeed /= mLaunchGain;
+
     float referenceDecayWindSpeed = 7.0f;
     if (freeWindSpeed > referenceDecayWindSpeed)
     {
@@ -707,7 +790,37 @@ Vector3 Environment::GetWindAtPosition(const Vector3& pos, uint32 windType, cons
     float slope = wind.z / hypotf(wind.x, wind.y);
     float windSpeed = GetWindSpeedAtHeight(freeWindSpeed, pos.z - terrainHeight, es.mBoundaryLayerDepth);
 
-    if (pos.z < zeroWindHeight && (zeroWindHeight - terrainHeight) > 0.01f)
+    const bool belowSheet = pos.z < zeroWindHeight && (zeroWindHeight - terrainHeight) > 0.01f;
+    if (es.mShearLayerThickness > 0.0f || es.mCrestSpeedup > 0.0f)
+    {
+        float gain = 1.0f;
+        if (es.mCrestSpeedup > 0.0f)
+        {
+            const RidgeWind::HillFlow flow = GetHillFlow(pos, windDirection, zeroWindHeight);
+            gain = RidgeWind::GetCrestGain(flow.mHorizontal, es.mCrestSpeedup);
+            const float horizontal = hypotf(wind.x, wind.y);
+            wind.x /= horizontal;
+            wind.y /= horizontal;
+            wind.z = flow.mVertical;
+            // Blend to horizontal at the ground if below the zero wind height
+            if (belowSheet)
+                wind.z *= ClampToRange((pos.z - terrainHeight) / (zeroWindHeight - terrainHeight), 0.0f, 1.0f);
+        }
+        else if (slope > 0.0f && !belowSheet)
+        {
+            gain = 1.0f / (1.0f + slope);
+            wind.z /= gain; // As below, the lift is not reduced
+        }
+
+        if (es.mShearLayerThickness > 0.0f)
+            windSpeed = GetShearedWindSpeed(pos, freeWindSpeed, zeroWindHeight, terrainHeight, gain);
+        else if (belowSheet)
+            windSpeed = gain * GetAdjustedWindSpeedBelowZeroWindHeight(
+                windSpeed, pos.z, zeroWindHeight, terrainHeight, es.mRotorTendency);
+        else
+            windSpeed *= gain;
+    }
+    else if (belowSheet)
     {
         windSpeed = GetAdjustedWindSpeedBelowZeroWindHeight(windSpeed, pos.z, zeroWindHeight, terrainHeight, es.mRotorTendency);
     }
@@ -764,6 +877,7 @@ void Environment::InitZeroFlowHeightfield(LoadingScreenHelper* loadingScreen)
 
     int n = heightfield.getSize();
     mZeroFlowHeightfield.resize(n*n);
+    mFetch.assign(n*n, 0.0f);
 
     for (int i = 0 ; i < n ; ++i)
     {
@@ -831,6 +945,15 @@ void Environment::InitZeroFlowHeightfield(LoadingScreenHelper* loadingScreen)
 
                 // 2nd order FD has f''(x) = (f(x+2h) - 2 f(x+h) + f(x) ) / h^2
                 float minAllowedZ = offset + 2.0f * z1 - z2;
+                if (es.mShearLayerThickness > 0.0f)
+                {
+                    const float curvature = RidgeWind::GetSheetCurvature(maxD2ZDR2, (z1 - z2) / delta);
+                    minAllowedZ = 2.0f * z1 - z2 - curvature * Square(delta);
+                    const float ground = Maximum(heightfield.getPos(i, j).z, plainHeight);
+                    // Bumps lift the sheet a little too, without a lee
+                    const bool separated = Maximum(z, minAllowedZ) - ground > 0.3f;
+                    mFetch[index] = separated ? GetFetch(pos1.x, pos1.y) + delta : 0.0f;
+                }
                 if (z < minAllowedZ)
                     z = minAllowedZ;
             }
@@ -869,6 +992,17 @@ void Environment::InitZeroFlowHeightfield(LoadingScreenHelper* loadingScreen)
                 IwAssert(ROWLHOUSE, z == z);
             }
         }
+    }
+
+    mLaunchGain = 1.0f;
+    if (es.mCrestSpeedup > 0.0f)
+    {
+        Vector3 pos = es.mObserverPosition;
+        const float zeroWindHeight = GetZeroWindHeight(pos.x, pos.y);
+        pos.z = zeroWindHeight + 10.0f;
+        const float horizontal = GetHillFlow(pos, windDir, zeroWindHeight).mHorizontal;
+        // Not below 1: launching from the foot of a hill mustn't make a storm on top
+        mLaunchGain = Maximum(RidgeWind::GetCrestGain(horizontal, es.mCrestSpeedup), 1.0f);
     }
 }
 

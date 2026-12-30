@@ -385,6 +385,9 @@ void InitStringsDE(const char** txt)
   txt[PS_ROTORTENDENCY] = "Rotortendenz";
   txt[PS_DEADAIRTURBULENCE] = "Tote Luft Turbulenz";
   txt[PS_BOUNDARYLAYERDEPTH] = "Grenzschichtdicke";
+  txt[PS_SHEARLAYERTHICKNESS] = "Scherschichtdicke (0 = aus)";
+  txt[PS_SHEARLAYERGROWTH] = "Scherschichtwachstum";
+  txt[PS_CRESTSPEEDUP] = "Kammbeschleunigung";
   txt[PS_THERMALSETTINGS] = "Thermik Einstellungen (siehe auch Licht Einstellungen)";
   txt[PS_DENSITY] = "Dichte";
   txt[PS_RANGE] = "Reichweite";

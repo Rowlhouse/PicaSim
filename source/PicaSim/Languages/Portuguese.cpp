@@ -383,6 +383,9 @@ void InitStringsPT(const char** txt)
   txt[PS_ROTORTENDENCY] = "Tendência do rotor";
   txt[PS_DEADAIRTURBULENCE] = "Turbulência ar parado";
   txt[PS_BOUNDARYLAYERDEPTH] = "Espessura camada limite";
+  txt[PS_SHEARLAYERTHICKNESS] = "Espessura camada de cisalhamento (0 = não)";
+  txt[PS_SHEARLAYERGROWTH] = "Crescimento camada de cisalhamento";
+  txt[PS_CRESTSPEEDUP] = "Aceleração na crista";
   txt[PS_THERMALSETTINGS] = "Configurações térmicas (veja também a iluminação)";
   txt[PS_DENSITY] = "Densidade";
   txt[PS_RANGE] = "Alcance";

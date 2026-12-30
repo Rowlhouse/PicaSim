@@ -6,6 +6,7 @@
 #include "Skybox.h"
 #include "ThermalManager.h"
 #include "Runway.h"
+#include "RidgeWind.h"
 
 #include <set>
 #include <memory>
@@ -69,6 +70,16 @@ public:
 
     float GetZeroWindHeight(float x, float y) const;
 
+    /// Distance downwind of where the flow separated, 0 where it is attached
+    float GetFetch(float x, float y) const;
+
+    /// Horizontal wind speed with the separated shear layer. outerGain scales the wind above the layer.
+    float GetShearedWindSpeed(const Vector3& pos, float freeWindSpeed,
+                              float zeroWindHeight, float terrainHeight, float outerGain) const;
+
+    /// Change of the wind over the hills, by compression and lift, as fractions of the free wind
+    RidgeWind::HillFlow GetHillFlow(const Vector3& pos, const Vector3& windDirection, float zeroWindHeight) const;
+
     uint32 GetChecksum() const {return mChecksum;}
 
     float GetSurfaceRoughness(const Vector3& pos) const;
@@ -120,6 +131,12 @@ private:
 
     /// The absolute height of the zero flow transition. This will be different to the terrain height when the flow separates. 
     std::vector<float> mZeroFlowHeightfield;
+
+    /// Distance downwind of separation at each heightfield point. See GetFetch.
+    std::vector<float> mFetch;
+
+    /// Speed up of the free wind 10 m above the launch point, where the wind speed setting applies.
+    float mLaunchGain = 1.0f;
 
     // Note that the skybox can be a panorama or a simple skybox
     Skybox mSkybox;

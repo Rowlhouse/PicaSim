@@ -385,6 +385,9 @@ void InitStringsEN(const char** txt)
   txt[PS_ROTORTENDENCY] = "Rotor tendency";
   txt[PS_DEADAIRTURBULENCE] = "Dead air turbulence";
   txt[PS_BOUNDARYLAYERDEPTH] = "Boundary layer depth";
+  txt[PS_SHEARLAYERTHICKNESS] = "Shear layer thickness (0 = off)";
+  txt[PS_SHEARLAYERGROWTH] = "Shear layer growth";
+  txt[PS_CRESTSPEEDUP] = "Crest speed-up";
   txt[PS_THERMALSETTINGS] = "Thermal settings (also see lighting)";
   txt[PS_DENSITY] = "Density";
   txt[PS_RANGE] = "Range";
