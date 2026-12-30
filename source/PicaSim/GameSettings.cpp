@@ -1175,6 +1175,9 @@ EnvironmentSettings::EnvironmentSettings() :
     mShearTurbulence(1.0f),
     mBoundaryLayerDepth(100.0f),
     mDeadAirTurbulence(1.0f),
+    mShearLayerThickness(0.0f),
+    mShearLayerGrowth(0.0f),
+    mCrestSpeedup(0.0f),
     mAllowBungeeLaunch(false),
     mThermalDensity(10.0f),
     mThermalRange(1000.0f),
@@ -1228,6 +1231,9 @@ bool EnvironmentSettings::WriteToDoc(TiXmlDocument& doc) const
     WRITE_DOUBLE_ATTRIBUTE(mShearTurbulence);
     WRITE_DOUBLE_ATTRIBUTE(mBoundaryLayerDepth);
     WRITE_DOUBLE_ATTRIBUTE(mDeadAirTurbulence);
+    WRITE_DOUBLE_ATTRIBUTE(mShearLayerThickness);
+    WRITE_DOUBLE_ATTRIBUTE(mShearLayerGrowth);
+    WRITE_DOUBLE_ATTRIBUTE(mCrestSpeedup);
 
     WRITE_ATTRIBUTE(mAllowBungeeLaunch);
 
@@ -1316,6 +1322,9 @@ bool EnvironmentSettings::ReadFromDoc(TiXmlDocument& doc, bool readAll)
     READ_ATTRIBUTE(mShearTurbulence);
     READ_ATTRIBUTE(mBoundaryLayerDepth);
     READ_ATTRIBUTE(mDeadAirTurbulence);
+    READ_ATTRIBUTE(mShearLayerThickness);
+    READ_ATTRIBUTE(mShearLayerGrowth);
+    READ_ATTRIBUTE(mCrestSpeedup);
 
     READ_ATTRIBUTE(mAllowBungeeLaunch);
 
@@ -1352,6 +1361,8 @@ SettingsChangeActions EnvironmentSettings::GetSettingsChangeActions(SettingsChan
     COMPARE_FOR_AIRESET(mWindBearing);
     COMPARE_FOR_WIND(mWindSpeed);
     COMPARE_FOR_WIND(mSeparationTendency);
+    COMPARE_FOR_WIND(mShearLayerThickness);
+    COMPARE_FOR_WIND(mCrestSpeedup);
     COMPARE_FOR_TERRAIN(mRunwayType);
     COMPARE_FOR_TERRAIN(mRunwayPosition);
     COMPARE_FOR_TERRAIN(mRunwayAngle);

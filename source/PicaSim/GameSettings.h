@@ -646,6 +646,10 @@ struct EnvironmentSettings : public Settings
     float mDeadAirTurbulence;
     float mBoundaryLayerDepth;
 
+    float mShearLayerThickness; ///< Of the shear layer separating from a crest, m. 0 disables the layer.
+    float mShearLayerGrowth; ///< Increase of the thickness per m downwind
+    float mCrestSpeedup; ///< Strength of the compression over a crest. 0 disables it, 1 is linear theory.
+
     bool mAllowBungeeLaunch;
 
     float mThermalDensity; // per km^2

@@ -1441,6 +1441,9 @@ void SettingsMenu::RenderSceneryTab()
                 SettingsWidgets::SliderFloat(TXT(PS_SEPARATIONTENDENCY), es.mSeparationTendency, 0.0f, 5.0f);
                 SettingsWidgets::SliderFloat(TXT(PS_ROTORTENDENCY), es.mRotorTendency, 0.0f, 1.0f);
                 SettingsWidgets::SliderFloat(TXT(PS_BOUNDARYLAYERDEPTH), es.mBoundaryLayerDepth, 10.0f, 500.0f, "%.0f m");
+                SettingsWidgets::SliderFloat(TXT(PS_SHEARLAYERTHICKNESS), es.mShearLayerThickness, 0.0f, 10.0f, "%.1f m");
+                SettingsWidgets::SliderFloat(TXT(PS_SHEARLAYERGROWTH), es.mShearLayerGrowth, 0.0f, 0.5f);
+                SettingsWidgets::SliderFloat(TXT(PS_CRESTSPEEDUP), es.mCrestSpeedup, 0.0f, 1.5f);
             }
         }
     }
